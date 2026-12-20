@@ -5,7 +5,10 @@
 use crate::core;
 use crate::theme::{self, Theme};
 use crate::ui;
+mod features;
+
 use crate::live::Live;
+use features::{Done, Lists, Pending};
 use crate::ui::model::{Focus, Level, Menu, MenuItem, Modal, Model, Run, State, Tab};
 use crate::ui::mouse::Act;
 use anyhow::Result;
@@ -50,6 +53,7 @@ fn run_loop(app: &mut App, mouse: bool, fps: u32) -> Result<()> {
     let result = (|| -> Result<()> {
         while !app.quit {
             app.m.secs = app.start.elapsed().as_secs_f64();
+            app.finish_jobs();
             app.sync();
             app.m.cursor.set(None);
             app.m.term_area.set(Rect::default());
@@ -107,6 +111,13 @@ enum Confirm {
     /// Trust the folder, then run this command line.
     Trust(String),
     Quit,
+    /// Only a message: no question.
+    Info,
+    /// An agent's request: yes approves, no denies (an inbox item's id).
+    Approve(String),
+    DropWorktree { path: PathBuf, force: bool },
+    Discard { cwd: PathBuf, path: String },
+    StopPort(u32),
 }
 
 /// The app's state: the model, and what the keys and the mouse do to it,
@@ -137,6 +148,11 @@ pub struct App {
     pane_drag: Option<MouseButton>,
     /// Leaving stops every agent and the background core too.
     lights_out: bool,
+    /// Work done off the UI thread, back to be applied.
+    jobs: (std::sync::mpsc::Sender<Done>, std::sync::mpsc::Receiver<Done>),
+    lists: Lists,
+    /// The command line asks for something else than a command.
+    pending: Option<Pending>,
 }
 
 impl App {
@@ -161,6 +177,9 @@ impl App {
             confirm: None,
             pane_drag: None,
             lights_out: false,
+            jobs: std::sync::mpsc::channel(),
+            lists: Lists::default(),
+            pending: None,
         };
         d.load_layout();
         d.stamp = d.files();
@@ -247,7 +266,8 @@ impl App {
     fn confirmed(&mut self) {
         self.m.modal = None;
         match self.confirm.take() {
-            Some(Confirm::Layoff) | None => self.layoff(),
+            Some(Confirm::Layoff) => self.layoff(),
+            Some(Confirm::Info) | None => {}
             Some(Confirm::Trust(line)) => {
                 if let Some(l) = self.live.as_mut() {
                     match l.e.trust() {
@@ -257,6 +277,15 @@ impl App {
                 }
             }
             Some(Confirm::Quit) => self.quit = true,
+            Some(c) => self.confirmed_feature(c),
+        }
+    }
+
+    /// The question was answered no.
+    fn declined(&mut self) {
+        self.m.modal = None;
+        if let Some(c) = self.confirm.take() {
+            self.declined_feature(&c);
         }
     }
 
@@ -391,6 +420,15 @@ impl App {
         self.m.set_tab(next);
     }
 
+    /// The next worktree in the list (the Code tab opens it).
+    fn step_worktree(&mut self, by: isize) {
+        let n = self.m.worktrees.len() as isize;
+        if n > 0 {
+            let at = self.m.sel_worktree.map_or(if by > 0 { -1 } else { 0 }, |i| i as isize);
+            self.m.sel_worktree = Some((at + by).rem_euclid(n) as usize);
+        }
+    }
+
     fn step_session(&mut self, by: isize) {
         let n = self.m.sessions.len() as isize;
         if n > 0 {
@@ -404,11 +442,32 @@ impl App {
         if self.m.modal.is_some() {
             if km.is("question.yes", code, mods) {
                 self.confirmed();
-            } else if km.is("question.no", code, mods) {
-                self.m.modal = None;
-                self.confirm = None;
+            } else if km.is("question.no", code, mods) || (code == KeyCode::Esc && matches!(self.confirm, Some(Confirm::Info))) {
+                self.declined();
             }
             return;
+        }
+        if let Some(mn) = self.m.menu.as_mut()
+            && let Some(q) = mn.query.as_mut()
+        {
+            // A searchable list: letters search; arrows, Enter and Esc work.
+            match code {
+                KeyCode::Char(c) if !mods.contains(KeyModifiers::CONTROL) => {
+                    q.push(c);
+                    mn.refilter(&self.t);
+                    return;
+                }
+                KeyCode::Backspace => {
+                    q.pop();
+                    mn.refilter(&self.t);
+                    return;
+                }
+                KeyCode::Up => return self.menu_move(-1),
+                KeyCode::Down => return self.menu_move(1),
+                KeyCode::PageUp => return self.menu_move(-10),
+                KeyCode::PageDown => return self.menu_move(10),
+                _ => {}
+            }
         }
         if let Some(mn) = &self.m.menu {
             match km.action("menu", code, mods) {
@@ -428,9 +487,14 @@ impl App {
         }
         if let Some(text) = self.m.cmdline.as_mut() {
             match code {
-                KeyCode::Esc => self.m.cmdline = None,
-                KeyCode::Backspace if text.is_empty() => self.m.cmdline = None,
+                KeyCode::Esc => {
+                    self.m.cmdline = None;
+                    self.m.prompt = None;
+                    self.pending = None;
+                }
+                KeyCode::Backspace if text.is_empty() && self.pending.is_none() => self.m.cmdline = None,
                 KeyCode::Backspace => _ = text.pop(),
+                KeyCode::Tab if self.pending.is_some() => {}
                 KeyCode::Tab => {
                     if let Some(first) = core::commands::complete(text).first() {
                         *text = first.name.to_string();
@@ -439,7 +503,11 @@ impl App {
                 KeyCode::Char(c) => text.push(c),
                 KeyCode::Enter => {
                     let line = self.m.cmdline.take().unwrap_or_default();
-                    self.command(&line);
+                    self.m.prompt = None;
+                    match self.pending.take() {
+                        Some(p) => self.pending_line(p, &line),
+                        None => self.command(&line),
+                    }
                 }
                 _ => {}
             }
@@ -482,7 +550,8 @@ impl App {
                     self.stamp = self.files();
                 }
             }
-            "new" if tab == Tab::Sessions => match &self.live {
+            "tab_code" => self.m.set_tab(Tab::Code),
+            "new" | "hire" if tab == Tab::Sessions || a == "hire" => match &self.live {
                 Some(l) => {
                     // Which agent: a list (installed ones first), then the message.
                     let t = &self.t;
@@ -501,6 +570,10 @@ impl App {
             },
             "code" if tab == Tab::Sessions => self.m.set_tab(Tab::Code),
             "open_file" if tab == Tab::Code => self.m.cmdline = Some("e ".into()),
+            "wt_down" => self.step_worktree(1),
+            "wt_up" => self.step_worktree(-1),
+            "changes" => self.command("changes"),
+            "inbox" => self.command("inbox"),
             "down" if tab == Tab::Sessions => self.step_session(1),
             "up" if tab == Tab::Sessions => self.step_session(-1),
             "down" if tab == Tab::Screens => self.m.sel_screen = (self.m.sel_screen + 1) % self.m.screens.len().max(1),
@@ -597,6 +670,10 @@ impl App {
             Err(e) => return self.m.say(Level::Err, e),
         };
         let cmd = match self.live_command(cmd, line) {
+            Some(c) => c,
+            None => return,
+        };
+        let cmd = match self.feature(cmd) {
             Some(c) => c,
             None => return,
         };
@@ -698,6 +775,8 @@ impl App {
             C::Trust => m.say(Level::Ok, "trusted: agents may run here"),
             C::Help => m.menu = Some(Menu::help(&self.t, &m.keymap.aliases)),
             C::Quit { .. } | C::LightsOut => self.quit = true,
+            // The rest are features of a workspace (features.rs).
+            _ => {}
         }
     }
 
@@ -719,7 +798,8 @@ impl App {
                     self.ask(self.t.text("trust.title"), lines, (yes, no), Confirm::Trust(line.to_string()));
                     return None;
                 }
-                match l.hire(agent.as_deref(), &prompt) {
+                let cwd = l.picked_worktree(m);
+                match l.hire(agent.as_deref(), &prompt, cwd) {
                     Ok(_) => {
                         m.selected = 0;
                         m.sel_worktree = None;
@@ -889,6 +969,7 @@ impl App {
                 }
             }
             Run::Type(text) => self.m.cmdline = Some(text),
+            Run::Do(what) => self.act(&what),
         }
     }
 
@@ -964,6 +1045,10 @@ impl App {
                         self.m.selected = i;
                         self.m.menu = Some(self.m.session_menu(&self.t, i, (x, y)));
                     }
+                    Some(Act::Worktree(i)) => {
+                        self.m.sel_worktree = Some(i);
+                        self.m.menu = Some(self.m.worktree_menu(&self.t, i, (x, y)));
+                    }
                     Some(Act::Screen(i)) => {
                         self.m.sel_screen = i;
                         self.m.menu = Some(self.m.screen_menu(&self.t, i, (x, y)));
@@ -1018,10 +1103,7 @@ impl App {
         if self.m.modal.is_some() {
             match act {
                 Act::Answer(k) if k == self.m.keymap.answers().0 => self.confirmed(),
-                Act::Answer(_) => {
-                    self.m.modal = None;
-                    self.confirm = None;
-                }
+                Act::Answer(_) => self.declined(),
                 _ => {}
             }
             return;

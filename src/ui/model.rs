@@ -132,6 +132,10 @@ pub struct Menu {
     pub footer: Vec<Line<'static>>,
     /// A theme picker: the theme in use when it opened (Esc goes back).
     pub revert: Option<String>,
+    /// A long list: typing narrows it to the items with those words
+    /// (`items` are the ones shown, `all` every one).
+    pub query: Option<String>,
+    pub all: Vec<MenuItem>,
 }
 
 #[derive(Clone, Debug)]
@@ -156,6 +160,8 @@ pub enum Run {
     Action(String),
     /// Puts the text on the command line to finish.
     Type(String),
+    /// The app's own action for a list's item ("resume 3").
+    Do(String),
 }
 
 impl MenuItem {
@@ -166,7 +172,28 @@ impl MenuItem {
 
 impl Menu {
     pub fn new(title: impl Into<String>, items: Vec<MenuItem>, at: Option<(u16, u16)>) -> Menu {
-        Menu { title: title.into(), items, sel: 0, at, footer: vec![], revert: None }
+        Menu { title: title.into(), items, sel: 0, at, footer: vec![], revert: None, query: None, all: vec![] }
+    }
+
+    /// A list to search by typing (arrows move, Enter picks).
+    pub fn searchable(title: impl Into<String>, items: Vec<MenuItem>, t: &Theme) -> Menu {
+        let mut m = Menu { query: Some(String::new()), all: items, ..Menu::new(title, vec![], None) };
+        m.refilter(t);
+        m
+    }
+
+    /// The items with every typed word in their label or detail.
+    pub fn refilter(&mut self, t: &Theme) {
+        let Some(q) = &self.query else { return };
+        let words: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
+        self.items = self.all.iter().filter(|it| {
+            let hay = format!("{} {}", it.label, it.detail).to_lowercase();
+            words.iter().all(|w| hay.contains(w.as_str()))
+        }).cloned().collect();
+        self.sel = self.sel.min(self.items.len().saturating_sub(1));
+        let dim = Style::default().fg(t.c("dim").color());
+        let shown = if q.is_empty() { t.text("menu.search") } else { format!("/ {q}▏") };
+        self.footer = vec![Line::styled(format!("{shown}   {}/{}", self.items.len(), self.all.len()), dim)];
     }
 
     /// Every theme, built-in and yours, with its colours; moving through
@@ -225,11 +252,19 @@ impl Model {
     pub fn session_menu(&self, t: &Theme, i: usize, at: (u16, u16)) -> Menu {
         let live = self.sessions.get(i).is_some_and(|s| s.state.live());
         let item = |k: &str, key: char, run: &str| MenuItem::new(t.text(&format!("menu.{k}")), t.text(&format!("menu.{k}_about")), Some(key), Run::Command(run.into()));
+        let typed = |k: &str, key: char, line: &str| MenuItem { run: Run::Type(line.into()), ..item(k, key, "") };
         let mut items = vec![item("open_code", 'e', "edit")];
         if live {
+            items.push(typed("memo", 'm', "memo "));
             items.push(MenuItem { danger: true, ..item("fire", 'f', "fire") });
         } else {
             items.push(item("rehire", 'r', "rehire"));
+        }
+        items.push(typed("rename", 'n', "rename "));
+        items.push(typed("handoff", 'h', "handoff "));
+        items.push(item("restart", 'R', "restart"));
+        if !live {
+            items.push(MenuItem { danger: true, ..item("remove", 'x', "remove") });
         }
         items.push(item("standup", 's', "standup"));
         Menu::new(self.sessions.get(i).map(|s| s.title.clone()).unwrap_or_default(), items, Some(at))
@@ -246,6 +281,17 @@ impl Model {
     }
 
     /// A right click on a screen.
+    /// A right click on a worktree.
+    pub fn worktree_menu(&self, t: &Theme, i: usize, at: (u16, u16)) -> Menu {
+        let w = self.worktrees.get(i);
+        let item = |k: &str, key: char, run: Run| MenuItem::new(t.text(&format!("menu.wt_{k}")), t.text(&format!("menu.wt_{k}_about")), Some(key), run);
+        let mut items = vec![item("code", 'e', Run::Action("tab_code".into())), item("hire", 'n', Run::Action("hire".into())), item("changes", 'g', Run::Command("changes".into()))];
+        if w.is_some_and(|w| !w.is_main) {
+            items.push(MenuItem { danger: true, ..item("drop", 'x', Run::Command("drop-worktree".into())) });
+        }
+        Menu::new(w.map(|w| w.branch.clone()).unwrap_or_default(), items, Some(at))
+    }
+
     pub fn screen_menu(&self, t: &Theme, i: usize, at: (u16, u16)) -> Menu {
         let name = self.screens.get(i).map(|s| s.0.clone()).unwrap_or_default();
         Menu::new(name.clone(), vec![MenuItem::new(t.text("menu.open_browser"), t.text("menu.open_browser_about"), Some('o'), Run::Command(format!("screen {name}")))], Some(at))
@@ -321,6 +367,10 @@ pub struct Model {
     pub keymap: crate::core::keymap::Keymap,
     /// The command line being typed (after `:`), when open.
     pub cmdline: Option<String>,
+    /// What the command line asks for instead of a command (a reply).
+    pub prompt: Option<String>,
+    /// The branch Neovim works on (the app knows; the preview guesses).
+    pub code_branch: Option<String>,
     /// A question over everything (the layoff asks first).
     pub modal: Option<Modal>,
     /// Where the diagram canvas was last drawn (for the mouse).
@@ -449,6 +499,8 @@ impl Model {
             keymap: Default::default(),
             canvas: Default::default(),
             cmdline: None,
+            prompt: None,
+            code_branch: None,
             modal: None,
             hits: Hits::default(),
             menu: None,

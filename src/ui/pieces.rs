@@ -250,6 +250,9 @@ pub fn mode(t: &Theme, m: &Model) -> String {
 
 /// The branch the Code tab opens.
 fn code_branch(m: &Model) -> String {
+    if let Some(b) = &m.code_branch {
+        return b.clone();
+    }
     m.sel_worktree.and_then(|i| m.worktrees.get(i)).map(|w| w.branch.clone()).or_else(|| m.selected_session().and_then(|s| s.branch.clone())).unwrap_or_else(|| m.branch.clone())
 }
 

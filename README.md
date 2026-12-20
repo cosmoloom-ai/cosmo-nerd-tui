@@ -66,6 +66,13 @@ When you quit, agents keep running in Cosmo's background core, and the
 next start (of the TUI or the desktop app) finds them. `:lights-out` stops
 them all and leaves.
 
+Agents reach Cosmo through the `cosmo` command (messages, tasks,
+questions): it comes with the desktop app, or
+`cargo install --git https://github.com/cosmoloom-ai/cosmo cosmo-cli`.
+
+Long lists (history, pull requests, changes) narrow as you type. Logs,
+diffs, notes and settings open in Neovim.
+
 To try themes and layouts without a workspace, the preview uses made-up
 data:
 
@@ -105,6 +112,20 @@ with completion, and takes aliases of your own:
 | `:theme [id]` | `:colorscheme` | the theme picker, or switch to one |
 | `:theme new id [from]` | | a theme of your own, then edit its file |
 | `:layout name` | | orbit, cockpit, arcade, zen, or one of yours |
+| `:memo text` | `:send` | send the selected agent a message |
+| `:all-hands text` | `:broadcast` | send every running agent a message |
+| `:handoff agent` | | another agent continues the selected session |
+| `:restart`, `:model m`, `:access a` | | restart it; its model; what it may do unasked |
+| `:inbox` | `:mail` | questions and approvals agents wait on (`i`) |
+| `:history [words]` | `:archive` | past Claude Code and Codex conversations, to resume |
+| `:tasks`, `:crew [name]` | | start a task, or a crew |
+| `:worktree [name\|#pr]` | `:wt` | a new worktree (`J`/`K` pick one; new agents start in it) |
+| `:drop-worktree` | `:wt-rm` | delete the picked worktree (asks) |
+| `:changes` | `:git` | changed files: open, diff, stage, discard (`g`) |
+| `:commit msg`, `:push`, `:pull` | | in the Code tab's checkout |
+| `:prs`, `:issues`, `:ci` | | GitHub; an issue or a failed run can go to an agent |
+| `:usage`, `:ports`, `:doctor` | | plan limits; servers listening; a checkup |
+| `:notes`, `:settings` | | notes for agents; Cosmo's and this TUI's settings, in Neovim |
 | `:q` | `:quit` | leave; agents keep running in Cosmo's background core |
 | `:lights-out` | `:shutdown` | leave and stop every agent |
 

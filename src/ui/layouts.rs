@@ -39,7 +39,7 @@ pub fn draw(t: &Theme, l: &Layout, m: &Model, area: Rect, buf: &mut Buffer) {
         pieces::tab_bar(t, m, bar, look, buf);
     }
     if let Some(text) = &m.cmdline {
-        widgets::command_line(t, text, area, buf, &m.hits);
+        widgets::command_line(t, text, m.prompt.as_deref(), area, buf, &m.hits);
     }
     if let Some(mn) = &m.menu {
         widgets::menu(t, mn, area, buf, &m.hits);

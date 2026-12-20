@@ -211,16 +211,17 @@ pub fn centered(text: Line<'static>, area: Rect, buf: &mut Buffer) {
 }
 
 /// The command line over the bottom row, with what it could complete to.
-pub fn command_line(t: &Theme, text: &str, area: Rect, buf: &mut Buffer, hits: &Hits) {
+pub fn command_line(t: &Theme, text: &str, prompt: Option<&str>, area: Rect, buf: &mut Buffer, hits: &Hits) {
     if area.height < 2 {
         return;
     }
     let row = Rect { y: area.bottom() - 1, height: 1, ..area };
     ratatui::widgets::Clear.render(row, buf);
     fill(buf, row, t, "bg");
-    Line::from(vec![Span::styled(":", fg(t, "accent").add_modifier(Modifier::BOLD)), Span::styled(text.to_string(), fg(t, "fg")), Span::styled("█", fg(t, "accent"))]).render(row, buf);
+    let lead = prompt.map_or(":".to_string(), |p| format!("{p} "));
+    Line::from(vec![Span::styled(lead, fg(t, "accent").add_modifier(Modifier::BOLD)), Span::styled(text.to_string(), fg(t, "fg")), Span::styled("█", fg(t, "accent"))]).render(row, buf);
     let word = text.split_whitespace().next().unwrap_or("");
-    if text.contains(' ') {
+    if text.contains(' ') || prompt.is_some() {
         return;
     }
     let found = crate::core::commands::complete(word);

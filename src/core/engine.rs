@@ -43,6 +43,8 @@ pub struct NewSession {
     pub prompt: String,
     /// In its own git worktree and branch (else in the checkout).
     pub worktree: bool,
+    /// In this folder (a worktree there already) instead.
+    pub cwd: Option<PathBuf>,
 }
 
 /// The colours an agent's terminal is drawn with.
@@ -61,6 +63,8 @@ struct Watch {
     generation: AtomicU64,
     stop: AtomicBool,
     radar: RadarCache,
+    /// Read again now instead of at the next interval.
+    poke: AtomicBool,
 }
 
 pub struct Engine {
@@ -85,7 +89,7 @@ impl Engine {
         let config = AppConfig::load();
         detect::refresh(&config);
         let orch = Orchestrator::new(ws.clone(), config.clone());
-        let watch = Arc::new(Watch { list: Mutex::new(vec![]), generation: AtomicU64::new(0), stop: AtomicBool::new(false), radar: RadarCache::default() });
+        let watch = Arc::new(Watch { list: Mutex::new(vec![]), generation: AtomicU64::new(0), stop: AtomicBool::new(false), radar: RadarCache::default(), poke: AtomicBool::new(false) });
         // Git runs only once the folder is trusted (Cosmo's rule); the
         // watcher waits for that.
         let (w, r) = (watch.clone(), root.clone());
@@ -152,8 +156,8 @@ impl Engine {
             seat,
             crew_id: None,
             task_id: None,
-            placement: if s.worktree { Placement::Worktree } else { Placement::Main },
-            cwd: None,
+            placement: if s.worktree && s.cwd.is_none() { Placement::Worktree } else { Placement::Main },
+            cwd: s.cwd,
             parent: None,
             is_leader: true,
             plain,
@@ -349,6 +353,11 @@ impl Engine {
         &self.vt_theme
     }
 
+    /// The worktrees are read again now (one was made or deleted).
+    pub fn rescan(&self) {
+        self.watch.poke.store(true, Ordering::Relaxed);
+    }
+
     /// Leave with the background core on: agents it runs keep running (the
     /// next start attaches to them), the rest end; sessions are saved.
     pub fn detach(&mut self) {
@@ -395,7 +404,7 @@ fn watch_worktrees(w: &Watch, root: &Path) {
             w.radar.refresh(checkouts, base);
         }
         let mut slept = Duration::ZERO;
-        while slept < WORKTREE_EVERY && !w.stop.load(Ordering::Relaxed) {
+        while slept < WORKTREE_EVERY && !w.stop.load(Ordering::Relaxed) && !w.poke.swap(false, Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(200));
             slept += Duration::from_millis(200);
         }
@@ -457,10 +466,10 @@ mod tests {
         config.provider_mut(AgentKind::CLAUDE_CODE).command = agent.display().to_string();
         e.orch.set_config(config);
 
-        let refused = e.start(NewSession { agent: AgentKind::CLAUDE_CODE, title: "t".into(), prompt: String::new(), worktree: false });
+        let refused = e.start(NewSession { agent: AgentKind::CLAUDE_CODE, title: "t".into(), prompt: String::new(), worktree: false, cwd: None });
         assert!(refused.is_err(), "an untrusted folder runs no agent");
         e.trust().unwrap();
-        let id = e.start(NewSession { agent: AgentKind::CLAUDE_CODE, title: "Fake".into(), prompt: String::new(), worktree: false }).unwrap();
+        let id = e.start(NewSession { agent: AgentKind::CLAUDE_CODE, title: "Fake".into(), prompt: String::new(), worktree: false, cwd: None }).unwrap();
         assert_eq!(e.runs()[0].title, "Fake");
 
         let deadline = Instant::now() + Duration::from_secs(30);

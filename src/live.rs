@@ -51,6 +51,15 @@ pub struct Live {
     pub worktrees: bool,
     /// The agent `:hire` starts when none is named.
     pub agent: Option<String>,
+    /// New worktrees being made (`worktree_create` jobs).
+    pub wt_jobs: Vec<u64>,
+    /// Cosmo's settings file, when last read (edited in Neovim: read again).
+    config_stamp: Option<std::time::SystemTime>,
+}
+
+/// When Cosmo's settings file last changed.
+fn config_stamp() -> Option<std::time::SystemTime> {
+    std::fs::metadata(cosmo_core::config::AppConfig::dir().join("config.json")).and_then(|m| m.modified()).ok()
 }
 
 /// The theme's colours for programs in terminals.
@@ -91,7 +100,52 @@ impl Live {
             code_size: (80, 24),
             worktrees: cfg.worktrees,
             agent: cfg.agent.clone(),
+            wt_jobs: vec![],
+            config_stamp: config_stamp(),
         })
+    }
+
+    /// The worktree list is read again on the next frame.
+    pub fn refresh_worktrees(&mut self) {
+        self.worktree_gen = None;
+        self.e.rescan();
+    }
+
+    /// New worktrees made, or failed.
+    fn worktree_jobs(&mut self, m: &mut Model, t: &Theme) {
+        if self.wt_jobs.is_empty() {
+            return;
+        }
+        use cosmo_core::worktree_create::{self as wtc, JobState};
+        let mine: Vec<_> = wtc::jobs().into_iter().filter(|j| self.wt_jobs.contains(&j.id)).collect();
+        for job in mine {
+            match &job.state {
+                JobState::Running => continue,
+                JobState::Done => {
+                    m.say(Level::Ok, t.text_with("notice.worktree_ready", &|k| (k == "branch").then(|| job.branch.clone())));
+                    self.refresh_worktrees();
+                }
+                JobState::Failed(e) => m.say(Level::Err, format!("{}: {e}", t.text("notice.worktree_failed"))),
+                JobState::Cancelled => {}
+            }
+            wtc::mark_handled(job.id);
+            wtc::dismiss(job.id);
+            self.wt_jobs.retain(|id| *id != job.id);
+        }
+    }
+
+    /// Cosmo's settings changed on disk (`:settings`): read again.
+    fn reload_config(&mut self, m: &mut Model) {
+        let now = config_stamp();
+        if now == self.config_stamp {
+            return;
+        }
+        self.config_stamp = now;
+        let cfg = cosmo_core::config::AppConfig::load();
+        cosmo_core::term::set_background(cfg.keep_running_in_background, None);
+        self.e.orch.set_config(cfg.clone());
+        self.e.config = cfg;
+        m.say(Level::Ok, "Cosmo's settings read again");
     }
 
     pub fn set_theme(&mut self, t: &Theme) {
@@ -116,6 +170,10 @@ impl Live {
             self.lists(m);
         }
         self.diagram(m);
+        self.worktree_jobs(m, t);
+        if self.lists_at.is_some_and(|at| at.elapsed() < Duration::from_millis(50)) {
+            self.reload_config(m);
+        }
         self.panes(m, t);
     }
 
@@ -246,6 +304,13 @@ impl Live {
         self.save_doc(m);
         self.lists(m);
         self.doc_loaded = true;
+    }
+
+    /// The worktree picked in the list, unless it is the main checkout.
+    pub fn picked_worktree(&self, m: &Model) -> Option<PathBuf> {
+        let i = m.sel_worktree?;
+        m.worktrees.get(i).filter(|w| !w.is_main)?;
+        self.wt_paths.get(i).cloned()
     }
 
     /// The checkout the Code tab works in: the worktree picked in the
@@ -395,6 +460,7 @@ impl Live {
         if m.tab == Tab::Code {
             let root = self.code_root(m);
             m.code_file = crate::theme::user::pretty(&root);
+            m.code_branch = self.wt_paths.iter().position(|p| *p == root).and_then(|i| m.worktrees.get(i)).map(|w| w.branch.clone());
             let (cols, rows) = self.code_size;
             let vt = self.e.vt_theme().clone();
             if let Some(ed) = self.editor(&root) {
@@ -453,8 +519,10 @@ impl Live {
     }
 
     /// Starts a session; the agent by id or name, else the configured one,
-    /// else the first installed. The folder must be trusted.
-    pub fn hire(&mut self, agent: Option<&str>, prompt: &str) -> Result<String> {
+    /// else the first installed. The folder must be trusted. In `cwd`
+    /// (a worktree picked in the list), else in a new worktree when the
+    /// settings say so.
+    pub fn hire(&mut self, agent: Option<&str>, prompt: &str, cwd: Option<PathBuf>) -> Result<String> {
         let choices = self.e.agents();
         let pick = |w: &str| choices.iter().find(|a| a.id.eq_ignore_ascii_case(w) || a.label.eq_ignore_ascii_case(w)).map(|a| a.kind);
         let kind: AgentKind = match agent.or(self.agent.as_deref()) {
@@ -463,7 +531,7 @@ impl Live {
         };
         let title: String = prompt.lines().next().unwrap_or_default().chars().take(48).collect();
         let worktree = self.worktrees && cosmo_core::git::may_read(self.e.root()) && !self.wt_paths.is_empty();
-        let id = self.e.start(NewSession { agent: kind, title, prompt: prompt.to_string(), worktree })?;
+        let id = self.e.start(NewSession { agent: kind, title, prompt: prompt.to_string(), worktree, cwd })?;
         self.ids.insert(0, id.clone());
         Ok(id)
     }

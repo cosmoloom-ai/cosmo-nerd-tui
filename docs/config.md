@@ -68,6 +68,9 @@ shift), or a name: `enter`, `esc`, `tab`, `space`, `backspace`, `delete`,
 | `open_file` | `o` | Code: open a file |
 | `down`, `up` | `j` `down`, `k` `up` | Sessions, Screens: the next one, the one before |
 | `open` | `enter` | Screens: open in the browser |
+| `wt_down`, `wt_up` | `J`, `K` | the next worktree, the one before: the Code tab works in it, new agents start in it |
+| `changes` | `g` | the checkout's changed files |
+| `inbox` | `i` | questions and approvals agents wait on |
 
 ### `[keys.diagram]`
 

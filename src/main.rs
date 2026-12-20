@@ -3,7 +3,7 @@
 //! For now it shows the layout templates with made-up data:
 //!
 //! ```text
-//! cosmo-nerd-tui [--preview [LAYOUT]] [--theme ID] [--tab sessions|diagrams|screens]
+//! cosmo-nerd-tui [--preview [LAYOUT]] [--theme ID] [--tab sessions|code|diagrams|screens]
 //! cosmo-nerd-tui --gallery OUT.json [--size 140x42]
 //! ```
 
@@ -38,10 +38,11 @@ fn main() -> Result<()> {
         return gallery(&out, cols, rows);
     }
     let tab = match opt("--tab").as_deref() {
+        Some("code") => Tab::Code,
         Some("diagrams") => Tab::Diagrams,
         Some("screens") => Tab::Screens,
         Some("sessions") | None => Tab::Sessions,
-        Some(other) => bail!("no tab named {other}: sessions, diagrams or screens"),
+        Some(other) => bail!("no tab named {other}: sessions, code, diagrams or screens"),
     };
     let theme = opt("--theme").unwrap_or(config.theme.clone());
     let layout = opt("--preview").or(config.layout.clone());
@@ -57,8 +58,9 @@ fn main() -> Result<()> {
 /// theme, as frames a web page can play.
 fn gallery(out: &str, cols: u16, rows: u16) -> Result<()> {
     let mut shots = vec![];
-    let mut add = |id: String, t: &Theme, layout: &str, tab: Tab, frames: usize| -> Result<()> {
+    let mut add_with = |id: String, t: &Theme, layout: &str, tab: Tab, frames: usize, setup: &dyn Fn(&mut Model, &Theme)| -> Result<()> {
         let mut m = Model::demo(tab, 0.);
+        setup(&mut m, t);
         let mut v = vec![];
         for i in 0..frames {
             m.secs = i as f64 * 0.2;
@@ -67,16 +69,24 @@ fn gallery(out: &str, cols: u16, rows: u16) -> Result<()> {
         shots.push(serde_json::json!({ "id": id, "theme": t.id, "theme_name": t.name, "layout": layout, "tab": format!("{tab:?}").to_lowercase(), "fps": 5, "frames": v }));
         Ok(())
     };
+    let mut add = |id: String, t: &Theme, layout: &str, tab: Tab, frames: usize| add_with(id, t, layout, tab, frames, &|_, _| {});
     for (id, _) in theme::BUILTIN {
         let t = Theme::builtin(id)?;
         let layout = t.layout.clone();
         add(format!("{id}-sessions"), &t, &layout, Tab::Sessions, 20)?;
+        add(format!("{id}-code"), &t, &layout, Tab::Code, 1)?;
         add(format!("{id}-diagrams"), &t, &layout, Tab::Diagrams, 6)?;
         if layout != "orbit" {
             add(format!("{id}-on-orbit"), &t, "orbit", Tab::Sessions, 1)?;
         }
     }
     add("orbit-screens".into(), &Theme::builtin("orbit")?, "orbit", Tab::Screens, 1)?;
+    drop(add);
+    let orbit = Theme::builtin("orbit")?;
+    add_with("orbit-command".into(), &orbit, "orbit", Tab::Sessions, 1, &|m, _| m.cmdline = Some("st".into()))?;
+    add_with("orbit-layoff".into(), &orbit, "orbit", Tab::Sessions, 6, &|m, t| m.modal = Some(m.layoff_modal(t)))?;
+    let arcade = Theme::builtin("arcade")?;
+    add_with("arcade-layoff".into(), &arcade, "arcade", Tab::Sessions, 6, &|m, t| m.modal = Some(m.layoff_modal(t)))?;
     let all = serde_json::json!({ "cols": cols, "rows": rows, "shots": shots });
     let mut chars = std::collections::BTreeSet::new();
     ui::snapshot::chars(&all, &mut chars);
@@ -134,6 +144,51 @@ fn preview(theme_id: String, layout: Option<String>, tab: Tab, fps: u32) -> Resu
             }
             let c = m.canvas.get();
             match event::read()? {
+                Event::Key(k) if k.kind != KeyEventKind::Release && m.modal.is_some() => {
+                    if k.code == KeyCode::Char('y') {
+                        // The demo's layoff: everyone running is stopped.
+                        for s in m.sessions.iter_mut().filter(|s| s.state.live()) {
+                            s.state = ui::model::State::Stopped;
+                            s.last = "Laid off".into();
+                        }
+                    }
+                    if matches!(k.code, KeyCode::Char('y') | KeyCode::Char('n') | KeyCode::Esc) {
+                        m.modal = None;
+                    }
+                }
+                Event::Key(k) if k.kind != KeyEventKind::Release && m.cmdline.is_some() => {
+                    let text = m.cmdline.as_mut().expect("open");
+                    match k.code {
+                        KeyCode::Esc => m.cmdline = None,
+                        KeyCode::Backspace if text.is_empty() => m.cmdline = None,
+                        KeyCode::Backspace => _ = text.pop(),
+                        KeyCode::Tab => {
+                            if let Some(first) = core::commands::complete(text).first() {
+                                *text = first.name.to_string();
+                            }
+                        }
+                        KeyCode::Char(c) => text.push(c),
+                        KeyCode::Enter => {
+                            let line = m.cmdline.take().unwrap_or_default();
+                            match core::commands::parse(&line) {
+                                Ok(core::commands::Command::Layoff) => m.modal = Some(m.layoff_modal(&t)),
+                                Ok(core::commands::Command::Quit { .. }) => return Ok(()),
+                                Ok(core::commands::Command::Layout(l)) => {
+                                    layout = Some(l);
+                                    fitted = false;
+                                }
+                                Ok(core::commands::Command::Theme(id)) => {
+                                    if let Ok(nt) = Theme::load(&id) {
+                                        t = nt;
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Event::Key(k) if k.kind != KeyEventKind::Release && k.code == KeyCode::Char(':') => m.cmdline = Some(String::new()),
                 Event::Key(k) if k.kind != KeyEventKind::Release => {
                     let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
                     match k.code {
@@ -141,7 +196,8 @@ fn preview(theme_id: String, layout: Option<String>, tab: Tab, fps: u32) -> Resu
                         KeyCode::Char('c') if ctrl => return Ok(()),
                         KeyCode::Tab => {
                             let next = match m.tab {
-                                Tab::Sessions => Tab::Diagrams,
+                                Tab::Sessions => Tab::Code,
+                                Tab::Code => Tab::Diagrams,
                                 Tab::Diagrams => Tab::Screens,
                                 Tab::Screens => Tab::Sessions,
                             };

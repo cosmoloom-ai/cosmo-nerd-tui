@@ -186,6 +186,22 @@ impl Engine {
         self.orch.stop(id);
     }
 
+    /// Sessions whose agent is running (or about to).
+    pub fn running(&self) -> Vec<RunInfo> {
+        use cosmo_core::orchestrator::RunState as S;
+        self.orch.runs().into_iter().filter(|r| matches!(r.state, S::Queued | S::Working | S::Waiting | S::WaitingOnAgent | S::Idle)).collect()
+    }
+
+    /// The layoff: stop every running agent. Their sessions stay and can be
+    /// brought back one by one ([`Engine::reopen`]). How many were stopped.
+    pub fn stop_all(&mut self) -> usize {
+        let ids: Vec<String> = self.running().into_iter().map(|r| r.id).collect();
+        for id in &ids {
+            self.orch.stop(id);
+        }
+        ids.len()
+    }
+
     /// Forget a finished session (its worktree stays).
     pub fn remove(&mut self, id: &str) {
         self.orch.remove(id);
@@ -452,7 +468,15 @@ mod tests {
         }
         assert!(e.worktrees().iter().any(|w| w.is_main), "the main checkout is listed");
 
-        e.stop(&id);
+        assert_eq!(e.running().len(), 1);
+        assert_eq!(e.stop_all(), 1, "the layoff stops the one running agent");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline && !e.running().is_empty() {
+            e.tick();
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(e.running().is_empty(), "nobody is left running");
+        assert_eq!(e.runs().len(), 1, "the session stays");
         e.shutdown();
         unsafe { std::env::remove_var("COSMO_CONFIG_DIR") };
     }

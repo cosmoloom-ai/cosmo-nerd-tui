@@ -26,11 +26,16 @@ pub struct Config {
     pub live_reload: bool,
     /// Mouse: click, drag, scroll.
     pub mouse: bool,
+    /// The key before Cosmo's own keys while a terminal (an agent, Neovim)
+    /// has every other key. Pressed twice, it goes to the terminal.
+    pub prefix: String,
+    /// The Neovim the Code tab runs.
+    pub editor: String,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { theme: "orbit".into(), layout: None, animations: true, fps: 12, art: true, worktrees: true, agent: None, live_reload: true, mouse: true }
+        Config { theme: "orbit".into(), layout: None, animations: true, fps: 12, art: true, worktrees: true, agent: None, live_reload: true, mouse: true, prefix: "ctrl+\\".into(), editor: "nvim".into() }
     }
 }
 

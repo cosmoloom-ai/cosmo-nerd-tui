@@ -29,11 +29,17 @@ pub fn draw(t: &Theme, layout: &str, m: &Model, area: Rect, buf: &mut Buffer) {
         "zen" => zen(t, m, area, buf),
         _ => orbit(t, m, area, buf),
     }
+    if let Some(text) = &m.cmdline {
+        widgets::command_line(t, text, area, buf);
+    }
+    if let Some(q) = &m.modal {
+        widgets::modal(t, q, area, buf, m.secs);
+    }
 }
 
 // ---- shared pieces --------------------------------------------------------------
 
-const TABS: [(Tab, &str, &str); 3] = [(Tab::Sessions, "Sessions", "session"), (Tab::Diagrams, "Diagrams", "diagram"), (Tab::Screens, "Screens", "screen")];
+const TABS: [(Tab, &str, &str); 4] = [(Tab::Sessions, "Sessions", "session"), (Tab::Code, "Code", "code"), (Tab::Diagrams, "Diagrams", "diagram"), (Tab::Screens, "Screens", "screen")];
 
 fn tab_spans(t: &Theme, m: &Model, numbered: bool) -> Vec<Span<'static>> {
     let mut v = vec![];
@@ -50,6 +56,7 @@ fn tab_spans(t: &Theme, m: &Model, numbered: bool) -> Vec<Span<'static>> {
 fn main_view(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer, focused: bool) {
     match m.tab {
         Tab::Sessions => widgets::terminal(t, m, area, buf, focused),
+        Tab::Code => widgets::editor(t, m, area, buf, focused, true),
         Tab::Diagrams => diagram_view(t, m, area, buf, focused),
         Tab::Screens => screens_view(t, m, area, buf, focused),
     }
@@ -461,9 +468,9 @@ fn arcade(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
     // Insert coin.
     fill(buf, foot, t, "bg");
     let blink = ((m.secs * 1.5) as u64).is_multiple_of(2);
-    let mut v = vec![Span::styled(if blink { " ▶ PRESS START " } else { "   PRESS START " }, fg(t, "accent").add_modifier(Modifier::BOLD)), Span::styled(" ctrl+n   ", fg(t, "dim"))];
-    for (k, what) in m.hints.iter().skip(if m.tab == Tab::Sessions { 1 } else { 0 }) {
-        v.push(Span::styled(format!("{} ", k.to_uppercase()), fg(t, "accent2")));
+    let mut v = vec![Span::styled(if blink { " ▶ PRESS START " } else { "   PRESS START " }, fg(t, "accent").add_modifier(Modifier::BOLD)), Span::raw("  ")];
+    for (k, what) in &m.hints {
+        v.push(Span::styled(format!("{} ", k.to_uppercase()), fg(t, "accent2").add_modifier(Modifier::BOLD)));
         v.push(Span::styled(format!("{}   ", what.to_uppercase()), fg(t, "dim")));
     }
     Line::from(v).render(foot, buf);
@@ -499,6 +506,7 @@ fn zen(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
     text_at(buf, rule2, rule2.x, rule.repeat(rule2.width as usize), fg(t, "faint"));
     match m.tab {
         Tab::Sessions => Paragraph::new(widgets::ansi_lines(t, &m.term)).wrap(Wrap { trim: false }).render(body.inner(Margin { horizontal: 1, vertical: 0 }), buf),
+        Tab::Code => widgets::editor(t, m, body, buf, true, false),
         Tab::Diagrams => {
             if let Some(doc) = &m.doc {
                 canvas::draw(t, doc, body, buf, m.secs);
@@ -550,7 +558,7 @@ mod tests {
         for (id, _) in crate::theme::BUILTIN {
             let t = Theme::builtin(id).unwrap();
             for layout in crate::theme::LAYOUTS {
-                for tab in [Tab::Sessions, Tab::Diagrams, Tab::Screens] {
+                for tab in [Tab::Sessions, Tab::Code, Tab::Diagrams, Tab::Screens] {
                     let mut m = Model::demo(tab, 1.3);
                     for (w, h) in [(1, 1), (8, 3), (20, 5), (40, 10), (60, 16), (80, 24), (100, 30), (140, 42), (220, 60)] {
                         let area = Rect::new(0, 0, w, h);

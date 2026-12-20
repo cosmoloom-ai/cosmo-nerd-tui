@@ -1,0 +1,184 @@
+//! The command line, opened with `:` like Vim's. Commands have names with
+//! a bit of office humour (`layoff` stops every agent) and plain aliases
+//! (`stop-all`), so either works and completion finds both.
+
+/// A command as the help and completion show it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spec {
+    pub name: &'static str,
+    pub aliases: &'static [&'static str],
+    /// What it takes, for the help line.
+    pub usage: &'static str,
+    pub summary: &'static str,
+}
+
+pub const COMMANDS: &[Spec] = &[
+    Spec { name: "hire", aliases: &["new"], usage: "[agent] [first message]", summary: "start a new agent session" },
+    Spec { name: "fire", aliases: &["stop"], usage: "", summary: "stop the selected agent (its session stays)" },
+    Spec { name: "layoff", aliases: &["stop-all"], usage: "", summary: "stop every running agent (sessions stay)" },
+    Spec { name: "rehire", aliases: &["reopen", "resume"], usage: "", summary: "bring the selected stopped session back" },
+    Spec { name: "standup", aliases: &["status"], usage: "", summary: "what every agent is doing, in one list" },
+    Spec { name: "edit", aliases: &["e", "nvim"], usage: "[file[:line]]", summary: "open a file in Neovim" },
+    Spec { name: "radar", aliases: &["conflicts"], usage: "", summary: "where worktrees change the same code" },
+    Spec { name: "diagram", aliases: &["d"], usage: "[kind] [title]", summary: "a new diagram" },
+    Spec { name: "screen", aliases: &["open"], usage: "<name>", summary: "open a screen in the browser" },
+    Spec { name: "theme", aliases: &["colorscheme"], usage: "<id>", summary: "switch theme" },
+    Spec { name: "layout", aliases: &[], usage: "<orbit|cockpit|arcade|zen>", summary: "switch layout" },
+    Spec { name: "trust", aliases: &[], usage: "", summary: "let agents run in this folder" },
+    Spec { name: "help", aliases: &["h", "?"], usage: "", summary: "keys and commands" },
+    Spec { name: "quit", aliases: &["q", "q!", "qa", "qa!"], usage: "", summary: "leave (agents keep running in Cosmo's background core)" },
+];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Command {
+    Hire { agent: Option<String>, prompt: String },
+    Fire,
+    Layoff,
+    Rehire,
+    Standup,
+    Edit { file: Option<String>, line: Option<u32> },
+    Radar,
+    Diagram { kind: Option<String>, title: String },
+    Screen(String),
+    Theme(String),
+    Layout(String),
+    Trust,
+    Help,
+    /// `!`: also when Neovim has unsaved changes.
+    Quit { force: bool },
+}
+
+/// The spec a word names (a name or an alias).
+pub fn lookup(word: &str) -> Option<&'static Spec> {
+    COMMANDS.iter().find(|c| c.name == word || c.aliases.contains(&word))
+}
+
+/// Commands whose name or an alias starts with `prefix`, names first.
+pub fn complete(prefix: &str) -> Vec<&'static Spec> {
+    let prefix = prefix.trim_start_matches(':').trim();
+    let mut v: Vec<&Spec> = COMMANDS.iter().filter(|c| c.name.starts_with(prefix)).collect();
+    v.extend(COMMANDS.iter().filter(|c| !c.name.starts_with(prefix) && c.aliases.iter().any(|a| a.starts_with(prefix))));
+    v
+}
+
+/// A typed line (with or without its `:`).
+pub fn parse(line: &str) -> Result<Command, String> {
+    let line = line.trim().trim_start_matches(':').trim();
+    let (word, rest) = line.split_once(char::is_whitespace).map(|(w, r)| (w, r.trim())).unwrap_or((line, ""));
+    if word.is_empty() {
+        return Err("type a command; :help lists them".into());
+    }
+    let Some(spec) = lookup(word) else {
+        let near = complete(word);
+        return Err(match near.first() {
+            Some(s) => format!("no command {word}: did you mean :{}?", s.name),
+            None => format!("no command {word}; :help lists them"),
+        });
+    };
+    let need = |what: &str| if rest.is_empty() { Err(format!(":{} needs {what}", spec.name)) } else { Ok(rest.to_string()) };
+    Ok(match spec.name {
+        "hire" => {
+            let (agent, prompt) = match rest.split_once(char::is_whitespace) {
+                _ if rest.is_empty() => (None, String::new()),
+                Some((a, p)) if is_agent_word(a) => (Some(a.to_string()), p.trim().to_string()),
+                None if is_agent_word(rest) => (Some(rest.to_string()), String::new()),
+                _ => (None, rest.to_string()),
+            };
+            Command::Hire { agent, prompt }
+        }
+        "fire" => Command::Fire,
+        "layoff" => Command::Layoff,
+        "rehire" => Command::Rehire,
+        "standup" => Command::Standup,
+        "edit" => {
+            if rest.is_empty() {
+                Command::Edit { file: None, line: None }
+            } else {
+                // `file:42`, or Vim's `+42 file`.
+                let (file, line) = match rest.strip_prefix('+').and_then(|r| r.split_once(char::is_whitespace)) {
+                    Some((n, f)) => (f.trim().to_string(), n.parse().ok()),
+                    None => match rest.rsplit_once(':') {
+                        Some((f, n)) if !f.is_empty() && n.parse::<u32>().is_ok() => (f.to_string(), n.parse().ok()),
+                        _ => (rest.to_string(), None),
+                    },
+                };
+                Command::Edit { file: Some(file), line }
+            }
+        }
+        "radar" => Command::Radar,
+        "diagram" => {
+            let (kind, title) = match rest.split_once(char::is_whitespace) {
+                Some((k, t)) if cosmo_core::diagrams::Kind::from_id(k).is_some() => (Some(k.to_string()), t.trim().to_string()),
+                None if cosmo_core::diagrams::Kind::from_id(rest).is_some() => (Some(rest.to_string()), String::new()),
+                _ => (None, rest.to_string()),
+            };
+            Command::Diagram { kind, title }
+        }
+        "screen" => Command::Screen(need("a screen's name")?),
+        "theme" => Command::Theme(need("a theme id")?),
+        "layout" => {
+            let l = need("a layout")?;
+            if !crate::theme::LAYOUTS.contains(&l.as_str()) {
+                return Err(format!("no layout {l}: {}", crate::theme::LAYOUTS.join(", ")));
+            }
+            Command::Layout(l)
+        }
+        "trust" => Command::Trust,
+        "help" => Command::Help,
+        "quit" => Command::Quit { force: word.ends_with('!') },
+        other => return Err(format!(":{other} is not ready yet")),
+    })
+}
+
+/// A word that names one of Cosmo's agents (`claude_code`, `codex` …).
+fn is_agent_word(w: &str) -> bool {
+    cosmo_core::providers::AgentKind::all().any(|k| k.id().eq_ignore_ascii_case(w) || k.label().eq_ignore_ascii_case(w))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_and_aliases_parse_alike() {
+        assert_eq!(parse(":layoff"), Ok(Command::Layoff));
+        assert_eq!(parse("stop-all"), Ok(Command::Layoff));
+        assert_eq!(parse("fire"), Ok(Command::Fire));
+        assert_eq!(parse(":reopen"), Ok(Command::Rehire));
+        assert_eq!(parse(":q!"), Ok(Command::Quit { force: true }));
+        assert_eq!(parse(":q"), Ok(Command::Quit { force: false }));
+        assert_eq!(parse(":layout cockpit"), Ok(Command::Layout("cockpit".into())));
+        assert!(parse(":layout disco").is_err());
+        assert!(parse(":theme").is_err(), "a theme id is needed");
+        assert_eq!(parse(":layof").unwrap_err(), "no command layof: did you mean :layoff?");
+    }
+
+    #[test]
+    fn hire_takes_an_agent_and_a_message() {
+        assert_eq!(parse(":hire"), Ok(Command::Hire { agent: None, prompt: String::new() }));
+        assert_eq!(parse(":hire codex"), Ok(Command::Hire { agent: Some("codex".into()), prompt: String::new() }));
+        assert_eq!(parse(":hire codex fix the flaky test"), Ok(Command::Hire { agent: Some("codex".into()), prompt: "fix the flaky test".into() }));
+        assert_eq!(parse(":new fix the flaky test"), Ok(Command::Hire { agent: None, prompt: "fix the flaky test".into() }));
+    }
+
+    #[test]
+    fn edit_takes_a_line_either_way() {
+        assert_eq!(parse(":e src/main.rs:42"), Ok(Command::Edit { file: Some("src/main.rs".into()), line: Some(42) }));
+        assert_eq!(parse(":e +7 src/main.rs"), Ok(Command::Edit { file: Some("src/main.rs".into()), line: Some(7) }));
+        assert_eq!(parse(":nvim notes.md"), Ok(Command::Edit { file: Some("notes.md".into()), line: None }));
+        assert_eq!(parse(":e"), Ok(Command::Edit { file: None, line: None }));
+    }
+
+    #[test]
+    fn completion_finds_names_then_aliases() {
+        let names: Vec<&str> = complete("st").iter().map(|s| s.name).collect();
+        assert_eq!(names, ["standup", "fire", "layoff"], "standup by name; stop and stop-all by alias");
+        assert!(complete("").len() == COMMANDS.len());
+        // Every name and alias is unique.
+        let mut all: Vec<&str> = COMMANDS.iter().flat_map(|c| std::iter::once(c.name).chain(c.aliases.iter().copied())).collect();
+        let n = all.len();
+        all.sort();
+        all.dedup();
+        assert_eq!(all.len(), n);
+    }
+}

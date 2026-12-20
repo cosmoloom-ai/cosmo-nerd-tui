@@ -103,8 +103,38 @@ pub struct RadarRow {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Sessions,
+    /// Neovim, in the selected session's checkout.
+    Code,
     Diagrams,
     Screens,
+}
+
+/// A question: a title, lines, and the keys that answer it.
+#[derive(Clone, Debug)]
+pub struct Modal {
+    pub title: String,
+    pub lines: Vec<Line<'static>>,
+    /// (key, what it does, a danger?)
+    pub answers: Vec<(String, String, bool)>,
+}
+
+impl Model {
+    /// The layoff's question, listing who would be stopped.
+    pub fn layoff_modal(&self, t: &crate::theme::Theme) -> Modal {
+        let live: Vec<&SessionRow> = self.sessions.iter().filter(|s| s.state.live()).collect();
+        let mut lines = vec![Line::from(format!("Stop all {} running agents?", live.len())), Line::from("")];
+        for s in &live {
+            let (g, c) = s.state.look();
+            lines.push(Line::from(vec![
+                Span::styled(format!("  {} ", t.glyph(g)), Style::default().fg(t.c(c).color())),
+                Span::styled(format!("{:<28}", s.title), Style::default().fg(t.c("fg").color())),
+                Span::styled(s.agent.clone(), Style::default().fg(t.c("dim").color())),
+            ]));
+        }
+        lines.push(Line::from(""));
+        lines.push(Line::styled("Their sessions stay; :rehire brings one back.", Style::default().fg(t.c("dim").color())));
+        Modal { title: "Layoff".into(), lines, answers: vec![("y".into(), "lay them off".into(), true), ("n".into(), "keep them".into(), false)] }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +154,10 @@ pub struct Model {
     pub selected: usize,
     /// The selected session's screen.
     pub term: Vec<Line<'static>>,
+    /// The editor's file, its name, and the cursor (line, column; from 1).
+    pub code: Vec<Line<'static>>,
+    pub code_file: String,
+    pub code_cursor: (usize, usize),
     pub worktrees: Vec<WorktreeRow>,
     pub radar: Vec<RadarRow>,
     pub diagrams: Vec<(String, &'static str)>,
@@ -135,6 +169,10 @@ pub struct Model {
     /// Where the keyboard goes ("NORMAL", "AGENT", "DIAGRAM" …).
     pub mode: String,
     pub hints: Vec<(String, String)>,
+    /// The command line being typed (after `:`), when open.
+    pub cmdline: Option<String>,
+    /// A question over everything (the layoff asks first).
+    pub modal: Option<Modal>,
     /// Where the diagram canvas was last drawn (for the mouse).
     pub canvas: std::cell::Cell<ratatui::layout::Rect>,
 }
@@ -200,6 +238,9 @@ impl Model {
             sessions,
             selected: 0,
             term: demo_term(),
+            code: demo_code(),
+            code_file: "src/auth/middleware.rs".into(),
+            code_cursor: (9, 13),
             worktrees: vec![
                 WorktreeRow { branch: "main".into(), is_main: true, ahead: 0, behind: 0, dirty: 0, radar: None },
                 WorktreeRow { branch: "fix-login".into(), is_main: false, ahead: 2, behind: 0, dirty: 3, radar: Some((true, 1)) },
@@ -219,6 +260,8 @@ impl Model {
             mode: String::new(),
             hints: vec![],
             canvas: Default::default(),
+            cmdline: None,
+            modal: None,
         };
         m.set_tab(tab);
         m
@@ -228,10 +271,13 @@ impl Model {
     pub fn set_tab(&mut self, tab: Tab) {
         self.tab = tab;
         let h = |v: &[(&str, &str)]| v.iter().map(|(k, w)| (k.to_string(), w.to_string())).collect();
+        // In a terminal (an agent, Neovim) every key is the program's;
+        // Cosmo's own come after the prefix key.
         (self.mode, self.hints) = match tab {
-            Tab::Sessions => ("AGENT".into(), h(&[("ctrl+n", "new"), ("ctrl+j/k", "switch"), ("ctrl+d", "diagrams"), ("ctrl+o", "screens"), ("ctrl+t", "theme"), ("ctrl+q", "quit")])),
-            Tab::Diagrams => ("DIAGRAM".into(), h(&[("a", "add"), ("c", "connect"), ("e", "rename"), ("t", "type"), ("x", "delete"), ("L", "arrange"), ("u", "undo"), ("s", "save")])),
-            Tab::Screens => ("SCREENS".into(), h(&[("enter", "open in browser"), ("r", "refresh"), ("esc", "back")])),
+            Tab::Sessions => ("AGENT".into(), h(&[("^\\", "then"), (":", "command"), ("n", "new"), ("j/k", "switch"), ("1-4", "tabs"), ("e", "code"), ("q", "quit")])),
+            Tab::Code => ("NVIM".into(), h(&[("^\\", "then"), (":", "command"), ("o", "open file"), ("w", "worktree"), ("1-4", "tabs"), ("q", "quit")])),
+            Tab::Diagrams => ("DIAGRAM".into(), h(&[("a", "add"), ("c", "connect"), ("e", "rename"), ("t", "type"), ("x", "delete"), ("L", "arrange"), ("u", "undo"), ("s", "save"), (":", "command")])),
+            Tab::Screens => ("SCREENS".into(), h(&[("enter", "open in browser"), ("r", "refresh"), ("1-4", "tabs"), (":", "command")])),
         };
     }
 }
@@ -261,4 +307,83 @@ fn demo_term() -> Vec<Line<'static>> {
         Line::from(""),
         Line::from(vec![Span::styled("✓ ", st(ok)), Span::styled("Expired sessions now refresh before redirecting.", st(ok))]),
     ]
+}
+
+/// A made-up file, coloured the way a plain Neovim setup would, in the 16
+/// terminal colours (the real one draws with the user's colourscheme).
+fn demo_code() -> Vec<Line<'static>> {
+    const SRC: &str = r#"use crate::session::{Session, Token};
+use axum::response::{IntoResponse, Redirect, Response};
+
+/// Lets a request through when its session is valid, refreshing an
+/// expired one first instead of bouncing back to /login.
+pub async fn require_session(req: Request, next: Next) -> Response {
+    let session = Session::from_cookie(req.headers());
+    if !session.valid() {
+        if let Some(token) = session.refresh().await {
+            return next.run(req.with(token)).await;
+        }
+        return Redirect::to("/login").into_response();
+    }
+    next.run(req).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn an_expired_cookie_is_refreshed() {
+        let app = test_app().with_expired_session();
+        let res = app.get("/app").await;
+        assert_eq!(res.status(), 200);
+    }
+}"#;
+    SRC.lines().map(highlight).collect()
+}
+
+/// Rust, roughly: keywords, types, calls, strings, numbers, comments.
+fn highlight(line: &str) -> Line<'static> {
+    const KEYWORDS: &[&str] = &["use", "pub", "async", "fn", "let", "if", "return", "mod", "await", "crate", "super", "self", "Some", "mut", "impl", "struct"];
+    let ansi = |i: u8| Style::default().fg(Color::Indexed(i));
+    let trimmed = line.trim_start();
+    if trimmed.starts_with("//") {
+        return Line::styled(line.to_string(), ansi(8).add_modifier(Modifier::ITALIC));
+    }
+    if trimmed.starts_with("#[") {
+        return Line::styled(line.to_string(), ansi(6));
+    }
+    let mut spans = vec![];
+    let chars: Vec<char> = line.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '"' {
+            let end = chars[i + 1..].iter().position(|&x| x == '"').map_or(chars.len(), |p| i + p + 2);
+            spans.push(Span::styled(chars[i..end].iter().collect::<String>(), ansi(2)));
+            i = end;
+        } else if c.is_ascii_alphabetic() || c == '_' {
+            let end = chars[i..].iter().position(|x| !(x.is_ascii_alphanumeric() || *x == '_')).map_or(chars.len(), |p| i + p);
+            let word: String = chars[i..end].iter().collect();
+            let style = if KEYWORDS.contains(&word.as_str()) {
+                ansi(5)
+            } else if word.starts_with(|c: char| c.is_ascii_uppercase()) {
+                ansi(3)
+            } else if chars.get(end) == Some(&'(') || chars.get(end) == Some(&'!') {
+                ansi(4)
+            } else {
+                Style::default()
+            };
+            spans.push(Span::styled(word, style));
+            i = end;
+        } else if c.is_ascii_digit() {
+            let end = chars[i..].iter().position(|x| !x.is_ascii_digit()).map_or(chars.len(), |p| i + p);
+            spans.push(Span::styled(chars[i..end].iter().collect::<String>(), ansi(6)));
+            i = end;
+        } else {
+            spans.push(Span::raw(c.to_string()));
+            i += 1;
+        }
+    }
+    Line::from(spans)
 }

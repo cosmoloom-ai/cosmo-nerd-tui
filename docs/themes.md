@@ -102,7 +102,7 @@ cyan white`, and the same with `bright_` in front.
 
 Replace any icon: `branch = ""`. Names:
 
-`agent session terminal worktree branch folder diagram screen radar merge
+`agent session terminal worktree branch folder diagram code neovim screen radar merge
 ok warn err info queued working waiting waiting_agent idle done failed
 stopped node edge arrow bullet sep_left sep_right cap_left cap_right clock
 cpu mic search plus close star heart rocket planet help keyboard theme

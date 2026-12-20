@@ -594,7 +594,7 @@ fn read_art(t: &Theme, a: &ArtIn, file: Option<&Path>) -> Result<Option<Art>> {
 
 /// Every glyph name a theme can override (`[glyphs]`).
 pub const GLYPHS: &[&str] = &[
-    "agent", "session", "terminal", "worktree", "branch", "folder", "diagram", "screen", "radar", "merge", "ok", "warn", "err", "info", "queued", "working",
+    "agent", "session", "terminal", "worktree", "branch", "folder", "diagram", "code", "neovim", "screen", "radar", "merge", "ok", "warn", "err", "info", "queued", "working",
     "waiting", "waiting_agent", "idle", "done", "failed", "stopped", "node", "edge", "arrow", "bullet", "sep_left", "sep_right", "cap_left", "cap_right",
     "clock", "cpu", "mic", "search", "plus", "close", "star", "heart", "rocket", "planet", "help", "keyboard", "theme", "browser", "dirty", "ahead",
 ];
@@ -613,6 +613,8 @@ fn default_glyph(icons: Icons, name: &str) -> &'static str {
             "branch" => "\u{e0a0}",
             "folder" => "\u{f07b}",
             "diagram" => "\u{f0e8}",
+            "code" => "\u{f121}",
+            "neovim" => "\u{e62b}",
             "screen" => "\u{f108}",
             "radar" => "\u{f0437}",
             "merge" => "\u{e727}",
@@ -658,6 +660,8 @@ fn default_glyph(icons: Icons, name: &str) -> &'static str {
             "worktree" | "branch" => "⎇",
             "folder" => "▤",
             "diagram" => "◇",
+            "code" => "⌨",
+            "neovim" => "ℕ",
             "screen" => "▭",
             "radar" => "◎",
             "merge" => "⑂",
@@ -701,6 +705,8 @@ fn default_glyph(icons: Icons, name: &str) -> &'static str {
             "worktree" | "branch" => "Y",
             "folder" => "#",
             "diagram" => "<>",
+            "code" => "{}",
+            "neovim" => "N",
             "screen" => "[]",
             "radar" => "(o)",
             "merge" => "Y",

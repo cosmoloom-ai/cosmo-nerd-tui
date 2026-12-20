@@ -214,6 +214,8 @@ pub fn ansi_lines(t: &Theme, lines: &[Line<'static>]) -> Vec<Line<'static>> {
         .iter()
         .map(|l| {
             let mut l = l.clone();
+            l.style.fg = map(l.style.fg);
+            l.style.bg = map(l.style.bg);
             for s in l.spans.iter_mut() {
                 s.style.fg = map(s.style.fg);
                 s.style.bg = map(s.style.bg);
@@ -226,4 +228,145 @@ pub fn ansi_lines(t: &Theme, lines: &[Line<'static>]) -> Vec<Line<'static>> {
 /// A line of text centered in `area`'s first row.
 pub fn centered(text: Line<'static>, area: Rect, buf: &mut Buffer) {
     Paragraph::new(text).alignment(Alignment::Center).render(area, buf);
+}
+
+/// The editor pane: Neovim's screen. Here a made-up one (line numbers, the
+/// cursor line, a status line); the app draws Neovim's own frame.
+pub fn editor(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer, focused: bool, framed: bool) {
+    let branch = m.selected_session().and_then(|s| s.branch.clone()).unwrap_or_else(|| m.branch.clone());
+    let inner = if framed {
+        let block = panel(t, &format!("Neovim · {branch} · {}", m.code_file), "neovim", focused);
+        let inner = block.inner(area);
+        block.render(area, buf);
+        inner
+    } else {
+        area
+    };
+    if inner.height < 3 || inner.width < 8 {
+        return;
+    }
+    fill(buf, inner, t, "bg");
+    let ansi = |i: usize| t.ansi[i].color();
+    let rows = inner.height as usize - 2;
+    let (cur_line, cur_col) = m.code_cursor;
+    let code = ansi_lines(t, &m.code);
+    for r in 0..rows {
+        let y = inner.y + r as u16;
+        let n = r + 1;
+        let row = Rect { y, height: 1, ..inner };
+        if n == cur_line {
+            buf.set_style(row, Style::default().bg(t.c("raised").color()));
+        }
+        match code.get(r) {
+            Some(line) => {
+                let num = Span::styled(format!("{n:>4} "), if n == cur_line { fg(t, "accent2").add_modifier(Modifier::BOLD) } else { fg(t, "faint") });
+                let mut spans = vec![num];
+                spans.extend(line.spans.iter().cloned());
+                Line::from(spans).render(row, buf);
+            }
+            None => {
+                buf.set_string(inner.x, y, "~", Style::default().fg(ansi(4)));
+            }
+        }
+    }
+    // The cursor: a block on its cell.
+    if cur_line >= 1 && cur_line <= rows {
+        let (x, y) = (inner.x + 5 + cur_col as u16 - 1, inner.y + cur_line as u16 - 1);
+        if let Some(c) = buf.cell_mut((x, y))
+            && x < inner.right()
+        {
+            c.set_bg(t.c("fg").color()).set_fg(t.c("bg").color());
+        }
+    }
+    // Status line and command line.
+    let sy = inner.y + inner.height - 2;
+    let status = Rect { y: sy, height: 1, ..inner };
+    buf.set_style(status, on(t, "fg", "raised"));
+    let left = Line::from(vec![
+        Span::styled(" NORMAL ", on(t, "bg", "accent").add_modifier(Modifier::BOLD)),
+        Span::styled(format!(" {} {} ", t.glyph("branch"), branch), on(t, "info", "surface")),
+        Span::styled(format!(" {}", m.code_file), on(t, "fg", "raised")),
+    ]);
+    left.render(status, buf);
+    let right = format!("rust  utf-8  {cur_line}:{cur_col}  Top ");
+    let rw = right.width() as u16;
+    if status.width > rw + 40 {
+        buf.set_string(status.right() - rw, sy, &right, on(t, "dim", "raised"));
+    }
+    let lines = m.code.len();
+    let bytes: usize = m.code.iter().map(|l| l.width() + 1).sum();
+    buf.set_string(inner.x, sy + 1, format!("\"{}\" {lines}L, {bytes}B", m.code_file), fg(t, "dim"));
+}
+
+/// The command line over the bottom row, with what it could complete to.
+pub fn command_line(t: &Theme, text: &str, area: Rect, buf: &mut Buffer) {
+    if area.height < 2 {
+        return;
+    }
+    let row = Rect { y: area.bottom() - 1, height: 1, ..area };
+    ratatui::widgets::Clear.render(row, buf);
+    fill(buf, row, t, "bg");
+    Line::from(vec![Span::styled(":", fg(t, "accent").add_modifier(Modifier::BOLD)), Span::styled(text.to_string(), fg(t, "fg")), Span::styled("█", fg(t, "accent"))]).render(row, buf);
+    let word = text.split_whitespace().next().unwrap_or("");
+    if text.contains(' ') {
+        return;
+    }
+    let found = crate::core::commands::complete(word);
+    let shown: Vec<_> = found.iter().take(8).collect();
+    if shown.is_empty() {
+        return;
+    }
+    let w = 78.min(area.width);
+    let h = (shown.len() as u16 + 2).min(area.height - 1);
+    let r = Rect { x: area.x, y: row.y - h, width: w, height: h };
+    ratatui::widgets::Clear.render(r, buf);
+    let block = Block::default().borders(Borders::ALL).border_set(t.border.set()).border_style(fg(t, "border_focus")).style(on(t, "fg", "raised"));
+    let inner = block.inner(r);
+    block.render(r, buf);
+    let lines: Vec<Line> = shown
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let alias = s.aliases.iter().find(|a| a.starts_with(word) && !s.name.starts_with(word)).map(|a| format!(" ({a})")).unwrap_or_default();
+            let st = if i == 0 { on(t, "fg", "selection") } else { Style::default() };
+            Line::from(vec![
+                Span::styled(format!(" {:<9}", s.name), fg(t, if i == 0 { "accent" } else { "fg" }).add_modifier(Modifier::BOLD)),
+                Span::styled(format!("{:<13}", alias), fg(t, "faint")),
+                Span::styled(s.summary.to_string(), fg(t, "dim")),
+            ])
+            .style(st)
+        })
+        .collect();
+    Paragraph::new(lines).render(inner, buf);
+}
+
+/// A question in the middle of the screen.
+pub fn modal(t: &Theme, m: &super::model::Modal, area: Rect, buf: &mut Buffer, secs: f64) {
+    let w = (m.lines.iter().map(|l| l.width()).max().unwrap_or(20) as u16 + 8).clamp(30, area.width.saturating_sub(4).max(1));
+    let h = (m.lines.len() as u16 + 6).min(area.height);
+    let r = Rect { x: area.x + area.width.saturating_sub(w) / 2, y: area.y + area.height.saturating_sub(h) / 2, width: w.min(area.width), height: h };
+    ratatui::widgets::Clear.render(r, buf);
+    let blink = ((secs * 2.) as u64).is_multiple_of(2);
+    let title = Line::from(vec![
+        Span::styled(format!(" {} ", t.glyph("warn")), fg(t, "err")),
+        Span::styled(format!("{} ", t.title(&m.title)), fg(t, "fg").add_modifier(Modifier::BOLD)),
+    ]);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_set(crate::theme::Border::Double.set())
+        .border_style(fg(t, if blink { "err" } else { "accent" }))
+        .style(on(t, "fg", "raised"))
+        .padding(Padding::new(2, 2, 1, 0))
+        .title(title);
+    let inner = block.inner(r);
+    block.render(r, buf);
+    let mut lines = m.lines.clone();
+    lines.push(Line::from(""));
+    let mut answers = vec![];
+    for (k, what, danger) in &m.answers {
+        answers.push(Span::styled(format!(" {k} "), on(t, "bg", if *danger { "err" } else { "dim" }).add_modifier(Modifier::BOLD)));
+        answers.push(Span::styled(format!(" {what}    "), fg(t, if *danger { "err" } else { "dim" })));
+    }
+    lines.push(Line::from(answers));
+    Paragraph::new(lines).render(inner, buf);
 }

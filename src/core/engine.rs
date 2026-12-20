@@ -78,6 +78,18 @@ pub struct Engine {
     sizes: HashMap<String, (u16, u16)>,
 }
 
+/// A key to a terminal, encoded the way its program asked for (application
+/// cursor keys, the kitty protocol …). False when it encodes to nothing.
+pub fn send_key(term: &cosmo_core::term::TermSession, key: &super::keys::Key) -> bool {
+    let mods = vt::Mods { shift: key.shift, ctrl: key.ctrl, alt: key.alt, super_key: key.super_key };
+    let bytes = term.with(|v| v.encode_key(&key.name, key.text.as_deref(), mods)).unwrap_or_default();
+    if bytes.is_empty() {
+        return false;
+    }
+    term.input(&bytes);
+    true
+}
+
 impl Engine {
     /// Open the workspace at `root` (a folder; git or not).
     pub fn open(root: &Path) -> Result<Engine> {
@@ -253,14 +265,7 @@ impl Engine {
     /// A key, encoded the way the agent asked for (application cursor keys,
     /// the kitty protocol …). False when the session has no terminal.
     pub fn key(&mut self, id: &str, key: &super::keys::Key) -> bool {
-        let Some(term) = self.orch.terminal(id) else { return false };
-        let mods = vt::Mods { shift: key.shift, ctrl: key.ctrl, alt: key.alt, super_key: key.super_key };
-        let bytes = term.with(|v| v.encode_key(&key.name, key.text.as_deref(), mods)).unwrap_or_default();
-        if bytes.is_empty() {
-            return false;
-        }
-        term.input(&bytes);
-        true
+        self.orch.terminal(id).is_some_and(|term| send_key(&term, key))
     }
 
     pub fn paste(&mut self, id: &str, text: &str) {

@@ -9,8 +9,11 @@ use crate::ui::model::{Focus, Level, Model, RadarRow, SessionRow, State, Tab, Wo
 use anyhow::{Result, anyhow};
 use cosmo_core::diagrams::Kind;
 use cosmo_core::providers::AgentKind;
+use cosmo_core::shells::Shells;
+use cosmo_core::term::TermSession;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// How often the diagram and screen lists are read again.
@@ -57,6 +60,30 @@ pub struct Live {
     config_stamp: Option<std::time::SystemTime>,
     /// Where the `cosmo` command's calls arrive.
     pub control: Option<cosmo_core::control::Server>,
+    /// Plain terminals of the workspace (listed after the agents; they
+    /// keep running in the background core like the agents do).
+    pub shells: Shells,
+    /// An agent's sign-in, in a terminal of its own (`:accounts`).
+    pub logins: Vec<Login>,
+    /// The size each terminal was last given.
+    sizes: HashMap<String, (u16, u16)>,
+    /// Select this row once it is listed (a terminal just opened).
+    pub select_next: Option<String>,
+    /// The workspace's scheduled automations.
+    pub sched: crate::automate::Scheduler,
+}
+
+/// An agent's sign-in running in a terminal.
+pub struct Login {
+    pub id: String,
+    pub title: String,
+    pub agent: String,
+    /// The saved account it signs in to (else the agent's own folder).
+    pub account: Option<String>,
+    pub provider: Option<cosmo_core::accounts::Provider>,
+    pub session: Arc<TermSession>,
+    /// A plugin's pane, not a sign-in: it just goes when it ends.
+    pub pane: bool,
 }
 
 /// When Cosmo's settings file last changed.
@@ -83,6 +110,13 @@ impl Live {
         e.set_colors(term_colors(t));
         e.resume();
         let nvim = editor::find(&cfg.editor).map(|(p, _)| p).ok_or_else(|| format!("\"{}\" is not Neovim, or is not on PATH", cfg.editor));
+        let shells = Shells::restore(&e.ws.store);
+        cosmo_core::plugins::fire(&e.ws.store, e.root(), cosmo_core::plugins::Event::WorkspaceFocused, &[]);
+        // First in the recent folders (`:workspaces`, the desktop app's list).
+        let mut app_cfg = cosmo_core::config::AppConfig::load();
+        if app_cfg.touch_recent(e.root()) {
+            _ = app_cfg.save_recent();
+        }
         Ok(Live {
             e,
             ids: vec![],
@@ -105,6 +139,11 @@ impl Live {
             wt_jobs: vec![],
             config_stamp: config_stamp(),
             control: crate::app::control_server(),
+            shells,
+            logins: vec![],
+            sizes: HashMap::new(),
+            select_next: None,
+            sched: crate::automate::Scheduler::default(),
         })
     }
 
@@ -165,6 +204,12 @@ impl Live {
     /// Everything the engine knows, into the model.
     pub fn sync(&mut self, m: &mut Model, t: &Theme) {
         self.e.tick();
+        self.shells.tick();
+        self.logins_done(m, t);
+        for said in self.sched.tick(&mut self.e, t) {
+            m.notices.insert(0, (Level::Info, said.clone()));
+            m.say(Level::Info, said);
+        }
         m.workspace = self.e.name();
         let now = cosmo_core::automations::schedule::local_time(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0));
         m.clock = now.rsplit(' ').next().unwrap_or_default().to_string();
@@ -191,9 +236,29 @@ impl Live {
             .iter()
             .map(|r| SessionRow { id: r.id.clone(), title: r.title.clone(), agent: r.agent.label().to_string(), state: State::from_run(r.state), branch: r.branch.clone(), context: None, turns: 0, last: r.last_line.clone(), unseen: r.unseen })
             .collect();
+        // Then the plain terminals and the sign-ins.
+        let kind = t.text("shell.kind");
+        for s in self.shells.list() {
+            let title = s.entry.name.clone().unwrap_or_else(|| t.text_with("shell.title", &|k| (k == "n").then(|| s.entry.n.to_string())));
+            let (state, last) = match (&s.session, &s.error) {
+                (_, Some(why)) => (State::Failed, why.clone()),
+                (None, None) => (State::Queued, crate::theme::user::pretty(&s.entry.cwd)),
+                (Some(_), None) => (State::Idle, crate::theme::user::pretty(&s.entry.cwd)),
+            };
+            self.ids.push(s.entry.id.clone());
+            self.cwds.push(s.entry.cwd.clone());
+            m.sessions.push(SessionRow { id: s.entry.id.clone(), title, agent: kind.clone(), state, branch: None, context: None, turns: 0, last, unseen: false });
+        }
+        for l in &self.logins {
+            self.ids.push(l.id.clone());
+            self.cwds.push(PathBuf::new());
+            let (state, last) = if l.pane { (State::Idle, t.text("plugins.pane")) } else { (State::Waiting, t.text("account.signing_in")) };
+            m.sessions.push(SessionRow { id: l.id.clone(), title: l.title.clone(), agent: l.agent.clone(), state, branch: None, context: None, turns: 0, last, unseen: false });
+        }
+        let selected = self.select_next.take().filter(|id| self.ids.contains(id)).or(selected);
         m.selected = selected.and_then(|id| self.ids.iter().position(|x| *x == id)).unwrap_or(0).min(self.ids.len().saturating_sub(1));
         // Cosmo marks a session seen (and wakes a sleeping one) when shown.
-        let on_screen = (m.tab == Tab::Sessions).then(|| self.ids.get(m.selected).cloned()).flatten();
+        let on_screen = (m.tab == Tab::Sessions).then(|| self.ids.get(m.selected).cloned()).flatten().filter(|id| self.term_of(id).is_none() && !self.is_shell(id));
         if self.viewing.as_ref() != Some(&on_screen) {
             self.e.view(on_screen.as_deref());
             self.viewing = Some(on_screen);
@@ -384,7 +449,10 @@ impl Live {
         match m.focus {
             Focus::Agent => {
                 if let Some(id) = self.selected(m) {
-                    self.e.key(&id, key);
+                    match self.term_of(&id) {
+                        Some(term) => _ = crate::core::engine::send_key(&term, key),
+                        None => _ = self.e.key(&id, key),
+                    }
                 }
             }
             Focus::Editor => {
@@ -401,7 +469,10 @@ impl Live {
         match m.focus {
             Focus::Agent => {
                 if let Some(id) = self.selected(m) {
-                    self.e.paste(&id, text);
+                    match self.term_of(&id) {
+                        Some(term) => term.paste(text),
+                        None => self.e.paste(&id, text),
+                    }
                 }
             }
             Focus::Editor => {
@@ -420,14 +491,14 @@ impl Live {
         match m.tab {
             Tab::Sessions => {
                 let Some(id) = self.selected(m) else { return };
-                let Some(term) = self.e.orch.terminal(&id) else { return };
+                let Some(term) = self.term_of(&id).or_else(|| self.e.orch.terminal(&id)) else { return };
                 if term.with(|v| v.mouse_tracking()).unwrap_or(false) {
                     let bytes = term.with(|v| v.encode_mouse(action, button, cosmo_core::vt::Mods::default(), col as f32 + 0.5, row as f32 + 0.5, 1., 1., held)).unwrap_or_default();
                     if !bytes.is_empty() {
                         term.input(&bytes);
                     }
                 } else if let Some(b @ (B::WheelUp | B::WheelDown)) = button {
-                    self.e.scroll(&id, if b == B::WheelUp { -3 } else { 3 });
+                    term.with(|v| v.scroll(if b == B::WheelUp { -3 } else { 3 }));
                 }
             }
             Tab::Code => {
@@ -449,12 +520,21 @@ impl Live {
         }
         let sel = self.selected(m);
         let run = sel.as_ref().and_then(|id| self.e.run(id));
+        let other = sel.as_ref().and_then(|id| self.term_of(id));
         let has_term = sel.as_ref().is_some_and(|id| self.e.orch.has_terminal(id));
-        m.term_frame = match (&sel, has_term) {
-            (Some(id), true) => self.e.frame(id, self.term_size.0, self.term_size.1),
+        m.term_frame = match (&sel, &other, has_term) {
+            (Some(id), Some(term), _) => {
+                let size = self.term_size;
+                if self.sizes.get(id) != Some(&size) {
+                    term.resize(size.0, size.1);
+                    self.sizes.insert(id.clone(), size);
+                }
+                Some(term.frame(self.e.vt_theme()))
+            }
+            (Some(id), None, true) => self.e.frame(id, self.term_size.0, self.term_size.1),
             _ => None,
         };
-        let live_agent = run.as_ref().is_some_and(|r| r.state.is_live()) && m.term_frame.is_some();
+        let live_agent = (other.is_some() || run.as_ref().is_some_and(|r| r.state.is_live())) && m.term_frame.is_some();
 
         let area = m.code_area.get();
         if area.width > 1 && area.height > 1 {
@@ -492,6 +572,13 @@ impl Live {
             Tab::Sessions => {
                 if !self.e.trusted() {
                     return Some((t.text("pane.untrusted"), vec![t.text("pane.untrusted_hint")]));
+                }
+                if let Some(s) = self.ids.get(m.selected).and_then(|id| self.shells.get(id)) {
+                    return match &s.error {
+                        Some(why) => Some((t.text("pane.shell_failed"), vec![why.clone()])),
+                        None if m.term_frame.is_none() => Some((t.text("pane.shell_starting"), vec![])),
+                        None => None,
+                    };
                 }
                 let Some(r) = run else {
                     return Some((t.text("pane.no_sessions"), vec![fill("pane.no_sessions_hint", &[("key", key("new"))])]));
@@ -550,10 +637,72 @@ impl Live {
             ed.kill();
         }
         self.editors.clear();
+        for l in &self.logins {
+            l.session.kill();
+        }
+        cosmo_core::plugins::fire(&self.e.ws.store, self.e.root(), cosmo_core::plugins::Event::WorkspaceClosed, &[]);
         if everything {
+            self.shells.shutdown();
             self.e.shutdown_all();
         } else {
+            self.shells.detach();
             self.e.detach();
+        }
+    }
+
+    // ---- terminals and sign-ins ------------------------------------------------
+
+    /// The terminal of a row that is not an agent (a shell, a sign-in).
+    pub fn term_of(&self, id: &str) -> Option<Arc<TermSession>> {
+        match self.shells.get(id) {
+            Some(s) => s.session.clone(),
+            None => self.logins.iter().find(|l| l.id == id).map(|l| l.session.clone()),
+        }
+    }
+
+    pub fn is_shell(&self, id: &str) -> bool {
+        self.shells.get(id).is_some()
+    }
+
+    pub fn is_login(&self, id: &str) -> bool {
+        self.logins.iter().any(|l| l.id == id)
+    }
+
+    /// A new terminal in `cwd`, selected once it is listed.
+    pub fn open_shell(&mut self, cwd: &Path) -> Result<String> {
+        let id = self.shells.open(cwd)?;
+        self.select_next = Some(id.clone());
+        Ok(id)
+    }
+
+    /// Ends a terminal or a sign-in.
+    pub fn close_term(&mut self, id: &str) {
+        if self.is_shell(id) {
+            self.shells.close(id);
+        } else if let Some(i) = self.logins.iter().position(|l| l.id == id) {
+            let l = self.logins.remove(i);
+            l.session.kill();
+        }
+        self.sizes.remove(id);
+    }
+
+    /// Sign-ins whose program ended: gone from the list, with a word on
+    /// whether the account is signed in now.
+    fn logins_done(&mut self, m: &mut Model, t: &Theme) {
+        let (gone, kept): (Vec<Login>, Vec<Login>) = std::mem::take(&mut self.logins).into_iter().partition(|l| l.session.try_wait().is_some());
+        self.logins = kept;
+        for l in gone {
+            l.session.forget();
+            if l.pane {
+                continue;
+            }
+            let account = l.account.as_deref().and_then(|id| cosmo_core::accounts::get().get(id).cloned());
+            let ok = match &account {
+                Some(a) => cosmo_core::accounts::signed_in(a, &cosmo_core::accounts::home(a)),
+                None => true,
+            };
+            let (level, key) = if ok { (Level::Ok, "account.signed_in") } else { (Level::Warn, "account.not_signed_in") };
+            m.say(level, t.text_with(key, &|k| (k == "title").then(|| l.title.clone())));
         }
     }
 }

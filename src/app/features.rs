@@ -36,6 +36,8 @@ pub struct Lists {
 pub enum Pending {
     /// A reply to an inbox question.
     Reply(String),
+    /// A token, a folder on a machine (extras.rs).
+    Extra(super::extras::Ask),
 }
 
 /// When a time was, in local time ("2026-12-20 21:08").
@@ -75,7 +77,7 @@ impl App {
     }
 
     /// A message box with a close key.
-    fn info(&mut self, title: String, lines: Vec<Line<'static>>) {
+    pub(super) fn info(&mut self, title: String, lines: Vec<Line<'static>>) {
         let (_, no) = self.m.keymap.answers();
         self.m.modal = Some(Modal { title, lines, answers: vec![(no, self.t.text("menu.close"), false)] });
         self.confirm = Some(Confirm::Info);
@@ -129,7 +131,7 @@ impl App {
 
     /// A new session with `prompt` (an issue, a failing run) by the
     /// default agent, in a worktree when the settings say so.
-    fn hand_over(&mut self, title: &str, prompt: &str) {
+    pub(super) fn hand_over(&mut self, title: &str, prompt: &str) {
         let Some(l) = self.live.as_mut() else { return };
         if !l.e.trusted() {
             return self.m.say(Level::Warn, self.t.text("pane.untrusted_hint"));
@@ -772,7 +774,7 @@ impl App {
                     }
                 }
             }
-            _ => {}
+            _ => _ = self.act_extra(verb, arg),
         }
     }
 
@@ -808,7 +810,7 @@ impl App {
                 Ok(()) => self.m.say(Level::Ok, t.text("notice.stopped")),
                 Err(e) => self.m.say(Level::Err, format!("{e:#}")),
             },
-            _ => {}
+            other => self.confirmed_extra(other),
         }
     }
 
@@ -817,6 +819,7 @@ impl App {
         if let Confirm::Approve(id) = c {
             self.answer(id, cosmo_core::session::DENY);
         }
+        self.declined_extra(c);
     }
 
     fn answer(&mut self, id: &str, reply: &str) {
@@ -835,6 +838,7 @@ impl App {
                     self.answer(&id, line.trim());
                 }
             }
+            Pending::Extra(ask) => self.answered_line(ask, line),
         }
     }
 }

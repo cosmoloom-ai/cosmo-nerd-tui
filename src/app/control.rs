@@ -139,6 +139,12 @@ impl App {
                     }
                 }
             }
+            "automation.run" => {
+                let id = p.get("id").and_then(Value::as_str).ok_or_else(|| fail("invalid_params", "`id` is required"))?;
+                let rerun = p.get("rerun").and_then(Value::as_str);
+                let run = crate::automate::run_now(&mut l.e, &self.t, id, rerun).map_err(|e| fail("failed", e))?;
+                Ok(serde_json::to_value(&run).unwrap_or_default())
+            }
             "agent.list" => Ok(json!({ "agents": records(&l.e.runs()) })),
             "agent.show" | "agent.get" => {
                 let r = self.named_run(p)?;

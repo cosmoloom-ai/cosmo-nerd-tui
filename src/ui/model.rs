@@ -369,6 +369,8 @@ pub struct Model {
     pub cmdline: Option<String>,
     /// What the command line asks for instead of a command (a reply).
     pub prompt: Option<String>,
+    /// What is typed is a secret (a token): shown as dots.
+    pub secret: bool,
     /// The branch Neovim works on (the app knows; the preview guesses).
     pub code_branch: Option<String>,
     /// A question over everything (the layoff asks first).
@@ -500,6 +502,7 @@ impl Model {
             canvas: Default::default(),
             cmdline: None,
             prompt: None,
+            secret: false,
             code_branch: None,
             modal: None,
             hits: Hits::default(),

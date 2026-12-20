@@ -39,6 +39,13 @@ pub fn draw(t: &Theme, l: &Layout, m: &Model, area: Rect, buf: &mut Buffer) {
         pieces::tab_bar(t, m, bar, look, buf);
     }
     if let Some(text) = &m.cmdline {
+        let dots;
+        let text = if m.secret {
+            dots = "•".repeat(text.chars().count());
+            dots.as_str()
+        } else {
+            text
+        };
         widgets::command_line(t, text, m.prompt.as_deref(), area, buf, &m.hits);
     }
     if let Some(mn) = &m.menu {

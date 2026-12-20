@@ -6,6 +6,7 @@ use crate::core;
 use crate::theme::{self, Theme};
 use crate::ui;
 mod control;
+mod extras;
 mod features;
 
 pub use control::start as control_server;
@@ -37,7 +38,11 @@ pub fn preview(theme_id: String, layout: Option<String>, tab: Tab, fps: u32, mou
 pub fn run(root: &Path, theme_id: String, layout: Option<String>, tab: Tab, cfg: &crate::config::Config, keymap: core::keymap::Keymap, key_warnings: Vec<String>) -> Result<()> {
     let t = Theme::load(&theme_id)?;
     let live = Live::open(root, &t, cfg)?;
+    // Plugins' startup commands, once (off this thread).
+    let ctx = cosmo_core::plugin_runtime::Context::for_workspace(live.e.root());
+    std::thread::spawn(move || cosmo_core::plugin_runtime::run_startup(&cosmo_core::user_plugins::Home::user(), &ctx));
     let mut app = App::new(t, layout, tab, keymap, Some(live));
+    app.cfg = Some(cfg.clone());
     if let Some(w) = key_warnings.first() {
         app.m.say(Level::Warn, format!("config.toml: {w}"));
     }
@@ -122,6 +127,10 @@ enum Confirm {
     DropWorktree { path: PathBuf, force: bool },
     Discard { cwd: PathBuf, path: String },
     StopPort(u32),
+    DeleteAutomation(String),
+    /// The plugin read last (`extra.plugin`).
+    InstallPlugin,
+    RemovePlugin(String),
 }
 
 /// The app's state: the model, and what the keys and the mouse do to it,
@@ -157,6 +166,9 @@ pub struct App {
     lists: Lists,
     /// The command line asks for something else than a command.
     pending: Option<Pending>,
+    extra: extras::Extra,
+    /// This TUI's settings (opening another workspace needs them).
+    cfg: Option<crate::config::Config>,
 }
 
 impl App {
@@ -184,6 +196,8 @@ impl App {
             jobs: std::sync::mpsc::channel(),
             lists: Lists::default(),
             pending: None,
+            extra: extras::Extra::default(),
+            cfg: None,
         };
         d.load_layout();
         d.stamp = d.files();
@@ -494,6 +508,7 @@ impl App {
                 KeyCode::Esc => {
                     self.m.cmdline = None;
                     self.m.prompt = None;
+                    self.m.secret = false;
                     self.pending = None;
                 }
                 KeyCode::Backspace if text.is_empty() && self.pending.is_none() => self.m.cmdline = None,
@@ -681,6 +696,10 @@ impl App {
             Some(c) => c,
             None => return,
         };
+        let cmd = match self.extra(cmd) {
+            Some(c) => c,
+            None => return,
+        };
         let m = &mut self.m;
         match cmd {
             C::Rename(title) => {
@@ -793,6 +812,25 @@ impl App {
         let t = &self.t;
         let sel = l.selected(m);
         let title = m.selected_session().map(|s| s.title.clone()).unwrap_or_default();
+        // A plain terminal or a sign-in: fire, remove and rename are its own.
+        if let Some(id) = sel.as_ref().filter(|id| l.is_shell(id) || l.is_login(id)) {
+            match cmd {
+                C::Fire | C::Remove => {
+                    l.close_term(id);
+                    m.say(Level::Ok, format!("{}: {title}", t.text("notice.closed")));
+                    return None;
+                }
+                C::Rename(new) if l.is_shell(id) => {
+                    l.shells.rename(id, Some(&new));
+                    return None;
+                }
+                C::Rehire | C::Memo(_) | C::Handoff(_) | C::Restart | C::Model(_) | C::Access(_) => {
+                    m.say(Level::Info, t.text("notice.no_session"));
+                    return None;
+                }
+                _ => {}
+            }
+        }
         match cmd {
             C::Hire { agent, prompt } => {
                 if !l.e.trusted() {

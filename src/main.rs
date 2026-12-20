@@ -11,6 +11,7 @@
 #![allow(dead_code)]
 
 mod app;
+mod automate;
 mod config;
 mod core;
 mod live;

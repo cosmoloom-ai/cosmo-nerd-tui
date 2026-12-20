@@ -72,8 +72,14 @@ questions): it comes with the desktop app, or
 
 While it runs, the TUI answers the `cosmo` command's calls about the
 workspace and its agents (`cosmo agent list`, `agent read`, `agent
-prompt`, `file open`, `notification show` …); tabs, panes and layouts are
-the desktop app's.
+prompt`, `file open`, `notification show`, `automation run` …); tabs,
+panes and layouts are the desktop app's.
+
+Plain terminals (`:shell`) are listed after the agents and, like them,
+keep running in the background core when you leave. Scheduled automations
+of the open workspace run while the TUI runs, the way the desktop app
+runs them (a workspace is open in one Cosmo at a time). Linear and Jira
+tokens go to the system keychain; the token prompt shows dots.
 
 Long lists (history, pull requests, changes) narrow as you type. Logs,
 diffs, notes and settings open in Neovim.
@@ -131,6 +137,17 @@ with completion, and takes aliases of your own:
 | `:prs`, `:issues`, `:ci` | | GitHub; an issue or a failed run can go to an agent |
 | `:usage`, `:ports`, `:doctor` | | plan limits; servers listening; a checkup |
 | `:notes`, `:settings` | | notes for agents; Cosmo's and this TUI's settings, in Neovim |
+| `:shell` | `:sh`, `:term` | a plain terminal in the checkout (`:fire` closes it) |
+| `:automations` | `:cron` | scheduled runs: run now, pause, past runs, delete |
+| `:automate when prompt` | `:schedule` | `daily 09:00 …`, `weekly fri 17:00 …`, `hourly :15 …`, `"0 9 * * 1-5" …` |
+| `:mcp [add …]` | | MCP servers: on or off here, add (a command, URL or JSON), remove |
+| `:skills` | | skills agents read; install Cosmo's for every agent |
+| `:plugins [add …]` | | plugins: their actions and panes, on or off, update, log, remove; install from `owner/repo` or a folder |
+| `:sources [words]` | `:linear`, `:jira` | Linear and Jira issues; hand one to an agent |
+| `:connect linear`, `:connect jira site email` | | connect (asks for the token), `:disconnect` forgets |
+| `:machines [add user@host]` | `:ssh` | saved SSH and WSL machines; open a folder on one |
+| `:accounts` | `:login` | which account each agent runs as; add one and sign in |
+| `:workspaces`, `:cd folder` | `:recent` | open another folder here |
 | `:q` | `:quit` | leave; agents keep running in Cosmo's background core |
 | `:lights-out` | `:shutdown` | leave and stop every agent |
 

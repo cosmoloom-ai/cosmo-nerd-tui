@@ -27,8 +27,9 @@ cosmo-nerd-tui theme new mine kosmos     # ~/.config/cosmo-nerd-tui/themes/mine/
 cosmo-nerd-tui --theme mine
 ```
 
-[`examples/themes/sakura`](examples/themes/sakura) has an animated
-pixel-art picture in it. Everything a theme can set is in
+[`examples/themes/neo-tokyo`](examples/themes/neo-tokyo) uses every
+setting, each one explained; [`examples/themes/sakura`](examples/themes/sakura)
+has an animated pixel-art picture. Everything a theme can set is in
 [docs/themes.md](docs/themes.md).
 
 ## Status

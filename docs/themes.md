@@ -34,9 +34,11 @@ it shows each theme on the spot, Enter or a click keeps it, Esc goes back.
 | `theme check ID` | what in the file does nothing: unknown keys (with what you probably meant), colours that are not colours, missing pictures |
 | `theme path` | where your themes go |
 
-[`examples/themes/sakura`](../examples/themes/sakura) is a theme with a
-picture: copy the folder into your themes folder to try it, and swap its
-`mascot.gif` for your own pixel art.
+Two examples to copy into your themes folder:
+[`examples/themes/neo-tokyo`](../examples/themes/neo-tokyo) sets every part
+of a theme, each line explained, with its pixel art written in the file;
+[`examples/themes/sakura`](../examples/themes/sakura) uses a picture: swap
+its `mascot.gif` for your own pixel art.
 
 ## Where your themes go
 

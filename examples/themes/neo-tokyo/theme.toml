@@ -1,0 +1,180 @@
+# Neo Tokyo: an example that uses every part of a theme file.
+#
+# A theme is this one file (and, if you like, pictures next to it). To try
+# it, copy the folder into your themes folder and pick it:
+#
+#   cp -r examples/themes/neo-tokyo ~/.config/cosmo-nerd-tui/themes/
+#   cosmo-nerd-tui --theme neo-tokyo        (or press t and pick it)
+#
+# Keep it running while you edit: every save redraws the screen. If a save
+# is half-written, the last good look stays and the line that is wrong is
+# named. `cosmo-nerd-tui theme check neo-tokyo` lists anything that does
+# nothing (a typo, usually) with what you probably meant.
+#
+# Every key below is optional. What is not set comes from the theme named
+# in `inherits` (Orbit when there is none).
+
+# ---- who it is -----------------------------------------------------------
+
+[meta]
+name = "Neo Tokyo"                  # shown in the theme picker
+author = "cosmo-nerd-tui example"
+description = "Neon magenta and cyan on a night sky, a torii and a lucky cat."
+inherits = "orbit"                  # start from Orbit; change only what is below
+
+# ---- colours ---------------------------------------------------------------
+#
+# These names are what every layout draws with. A value is "#rrggbb" (or
+# "#rgb"), or the name of another colour here, like border_focus below.
+
+[palette]
+bg = "#0d0b1e"                      # the screen
+surface = "#141130"                 # panels and bars
+raised = "#1d1842"                  # popups, the line under the cursor
+fg = "#eae6ff"                      # text
+dim = "#9b93c9"                     # quieter text, labels
+faint = "#4d467a"                   # hints, empty meter parts
+accent = "#ff2e88"                  # the main colour: active tab, focus, badges
+accent2 = "#29e7f2"                 # the second one: gauges, highlights
+ok = "#4dfa9a"                      # done, passing
+warn = "#ffd166"                    # needs you
+err = "#ff4d6d"                     # failed, conflicts
+info = "#29e7f2"                    # branches, links
+border = "#3a2f78"                  # panel frames
+border_focus = "accent2"            # the frame of the focused panel: a name works too
+selection = "#2a2160"               # the selected row
+
+# Names of your own, for the pixel art further down. A theme that inherits
+# this one can change them and the art follows.
+ink = "#1a1433"
+cat = "#faf6ff"
+cat_shade = "#d6cef0"
+cat_ear = "#ff9ec7"
+gold = "#ffd166"
+gold_dark = "#d69628"
+torii = "#ff2e88"
+torii_dark = "#c21e5c"
+
+# ---- how things are drawn -------------------------------------------------
+
+[style]
+layout = "cockpit"                  # orbit, cockpit, arcade, zen (config.toml can still pick another)
+border = "double"                   # plain, rounded, double, thick, ascii, pixel, block, none
+icons = "nerd"                      # nerd (needs a Nerd Font), unicode, ascii
+spinner = ["◢", "◣", "◤", "◥"]      # what a working agent's mark turns through; or a name:
+                                    # orbit, braille, dots, line, blocks, moon, star, pacman
+spinner_fps = 8                     # how fast
+bar = ["▰", "▱"]                    # a meter's full and empty part (context, gauges)
+titles = "normal"                   # "upper" writes panel titles in capitals
+banner = "TOKYO"                    # big block letters in the cockpit and arcade header
+
+# ---- icons ------------------------------------------------------------------
+#
+# Any icon, by name; the rest come from the icon set above. Names:
+# agent session terminal worktree branch folder diagram code neovim screen
+# radar merge ok warn err info queued working waiting waiting_agent idle
+# done failed stopped node edge arrow bullet sep_left sep_right cap_left
+# cap_right clock cpu mic search plus close star heart rocket planet help
+# keyboard theme browser dirty ahead
+
+[glyphs]
+star = "✦"                          # between the teletype's messages
+heart = "♥"
+bullet = "▸"
+done = "✓"
+
+# ---- the 16 terminal colours ------------------------------------------------
+#
+# What agents and Neovim print in. Made from the palette when not set
+# (red is err, green is ok …); set them for a different feel.
+
+[ansi]
+red = "#ff4d6d"
+green = "#4dfa9a"
+yellow = "#ffd166"
+blue = "#7c8cff"
+magenta = "#ff2e88"
+cyan = "#29e7f2"
+bright_black = "#5a5290"            # comments, faint output
+
+# ---- art ---------------------------------------------------------------------
+#
+# Slots: mascot (orbit's sidebar, cockpit's orbit track, arcade's world
+# map), banner (cockpit and arcade header; else the banner text above),
+# badge (cockpit header, left of the banner).
+#
+# Three kinds of art, any slot:
+#   image = "cat.gif"     a picture next to this file: PNG, JPEG, GIF (a GIF plays)
+#   pixels / frames       a pixel map, like below
+#   text = """…"""       text art in one colour (a line of --- starts the next frame)
+#
+# In a pixel map each character is one pixel (half a terminal cell) and
+# the legend says its colour; ".", "_" and spaces are see-through.
+
+[art.badge]
+legend = { r = "torii", R = "torii_dark" }
+pixels = """
+RRRRRRRRRR
+.rrrrrrrr.
+..r....r..
+.rrrrrrrr.
+..r....r..
+..r....r..
+..r....r..
+.RR....RR.
+"""
+
+[art.mascot]
+# A lucky cat, waving: two frames, three a second.
+legend = { O = "ink", w = "cat", s = "cat_shade", e = "cat_ear", k = "ink", n = "cat_ear", r = "accent", g = "gold", G = "gold_dark" }
+fps = 3
+fit = "contain"                     # contain (whole-number scaling, crisp), native, stretch
+anchor = "center"                   # center, top, bottom, left, right
+frames = [
+"""
+..OO..................
+.OwwO..OO........OO...
+.OwwO.OeeO......OeeO..
+.OwwO.OeewOOOOOOweeO..
+.OwwOOwwwwwwwwwwwwwwO.
+..OwOwwwwwwwwwwwwwwwwO
+..OwOwwkkwwwwwwwwkkwwO
+..OwOwkwwkwwwwwwkwwkwO
+..OwOwwwwwwwnnwwwwwwwO
+..OwOwweewwwOOwwweewwO
+...OOswwwwwwwwwwwwwwsO
+....OOsswwwwwwwwwwssOO
+.....OrrrrrrggrrrrrrO.
+.....OwwwwwgGGgwwwwwO.
+....OwwwwwwwggwwwgggO.
+....OwwwwwwwwwwwgGGGgO
+....OwwwwwwwwwwwggggOO
+....OswwwwwwwwwwwwwwO.
+....OsswwwwwwwwwwwwsO.
+....OOwwwOOOOOOwwwwOO.
+.....OOOO......OOOOO..
+""",
+"""
+......................
+.......OO........OO...
+......OeeO......OeeO..
+......OeewOOOOOOweeO..
+.OO..OwwwwwwwwwwwwwwO.
+OwwO.OwwwwwwwwwwwwwwwO
+OwwO.OwkkwwwwwwwwkkwwO
+OwwOOwkwwkwwwwwwkwwkwO
+.OwOwwwwwwwwnnwwwwwwwO
+.OwOwweewwwwOOwwweewwO
+..OOOswwwwwwwwwwwwwwsO
+....OOsswwwwwwwwwwssOO
+.....OrrrrrrggrrrrrrO.
+.....OwwwwwgGGgwwwwwO.
+....OwwwwwwwggwwwgggO.
+....OwwwwwwwwwwwgGGGgO
+....OwwwwwwwwwwwggggOO
+....OswwwwwwwwwwwwwwO.
+....OsswwwwwwwwwwwwsO.
+....OOwwwOOOOOOwwwwOO.
+.....OOOO......OOOOO..
+""",
+]

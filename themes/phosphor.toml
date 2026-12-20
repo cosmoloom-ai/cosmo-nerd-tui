@@ -1,0 +1,79 @@
+# Phosphor: a green CRT. ASCII only, no special font needed: it works over
+# ssh, on a serial console, anywhere.
+
+[meta]
+name = "Phosphor"
+author = "Cosmo"
+description = "Green-screen terminal: one colour, plain borders, ASCII everywhere."
+
+[palette]
+bg = "#050b05"
+surface = "#071107"
+raised = "#0b180b"
+fg = "#7dff7a"
+dim = "#3fae3c"
+faint = "#1f5a1e"
+accent = "#b6ff9e"
+accent2 = "#7dff7a"
+ok = "#7dff7a"
+warn = "#d8ff6a"
+err = "#ff6a5a"
+info = "#7dff7a"
+border = "#1f5a1e"
+border_focus = "#7dff7a"
+selection = "#123512"
+
+[style]
+layout = "zen"
+border = "ascii"
+icons = "ascii"
+spinner = "line"
+spinner_fps = 8
+bar = ["#", "."]
+titles = "upper"
+
+[art.mascot]
+enabled = false
+
+[art.splash]
+color = "accent"
+fps = 2
+text = """
+      .
+     / \\
+    |   |      C O S M O
+    | o |      -----------
+    |   |      agents, worktrees
+   /|___|\\     and diagrams
+  /_/ | \\_\\
+     /_\\
+---
+      .
+     / \\
+    |   |      C O S M O
+    | o |      -----------
+    |   |      agents, worktrees
+   /|___|\\     and diagrams
+  /_/ | \\_\\
+     /_\\
+     '*'
+"""
+
+# One phosphor: every terminal colour is a shade of green.
+[ansi]
+black = "#0b180b"
+red = "#3fae3c"
+green = "#b6ff9e"
+yellow = "#d8ff6a"
+blue = "#7dff7a"
+magenta = "#9cff8a"
+cyan = "#8cff7c"
+white = "#7dff7a"
+bright_black = "#2f7a2d"
+bright_red = "#5fd35a"
+bright_green = "#d4ffc4"
+bright_yellow = "#e8ffa0"
+bright_blue = "#a6ff9e"
+bright_magenta = "#c0ffb0"
+bright_cyan = "#b0ffa4"
+bright_white = "#d4ffc4"

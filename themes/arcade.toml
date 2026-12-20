@@ -1,0 +1,44 @@
+# Arcade: neon on black, a pixel frame and a pac-style spinner. It inherits
+# Orbit and only recolours it: the mascot follows the palette by itself.
+# Put your own anime sprite in the mascot slot:
+#   [art.mascot]
+#   image = "my-sprite.gif"
+
+[meta]
+name = "Arcade"
+author = "Cosmo"
+inherits = "orbit"
+description = "Neon arcade cabinet: pink and cyan glow, chunky pixel borders, a HUD."
+
+[palette]
+bg = "#0a0612"
+surface = "#120a20"
+raised = "#1b0f30"
+fg = "#f5e9ff"
+dim = "#a98bc9"
+faint = "#4b3566"
+accent = "#ff3ea5"
+accent2 = "#2de2e6"
+ok = "#39ff88"
+warn = "#ffe156"
+err = "#ff3355"
+info = "#2de2e6"
+border = "#5b2a86"
+border_focus = "accent2"
+selection = "#2a1245"
+accent_shade = "#c41e7c"
+accent_light = "#ff9bd2"
+ring = "#2de2e6"
+ring_back = "#178f92"
+moon = "#7c4dff"
+moon_light = "#b39dff"
+
+[style]
+layout = "arcade"
+border = "pixel"
+icons = "nerd"
+spinner = "pacman"
+spinner_fps = 8
+bar = ["▰", "▱"]
+titles = "upper"
+banner = "COSMO"

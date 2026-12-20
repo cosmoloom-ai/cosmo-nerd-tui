@@ -1,0 +1,233 @@
+# Orbit: Cosmo's own look. Every other theme starts from this one and
+# changes only what it sets. Copy it to start your own (see docs/themes.md).
+
+[meta]
+name = "Orbit"
+author = "Cosmo"
+description = "Cosmo's base look: calm dark panels, an orange planet with a ring and a moon."
+
+[palette]
+bg = "#0f1117"
+surface = "#151821"
+raised = "#1c2030"
+fg = "#e7e9ee"
+dim = "#8a91a2"
+faint = "#4a5062"
+accent = "#ff8a3d"
+accent2 = "#ffc93c"
+ok = "#5fd38d"
+warn = "#ffc93c"
+err = "#ff5f6d"
+info = "#7cc4ff"
+border = "#2a2f3d"
+border_focus = "accent"
+selection = "#26304a"
+# Colours of the mascot (themes that inherit Orbit can recolour it).
+accent_shade = "#de6828"
+accent_light = "#ffbe8c"
+ring = "#ffc93c"
+ring_back = "#be8c28"
+ink = "#1c1a18"
+blush = "#ff8fab"
+moon = "#5d6470"
+moon_light = "#969eaa"
+
+[style]
+layout = "orbit"
+border = "rounded"
+icons = "nerd"
+spinner = "orbit"
+spinner_fps = 6
+bar = ["━", "─"]
+titles = "normal"
+
+# The mascot: a planet with a tilted ring, its moon going round.
+[art.mascot]
+fps = 5
+legend = { o = "accent", O = "accent_shade", l = "accent_light", y = "ring", Y = "ring_back", k = "ink", w = "#ffffff", p = "blush", m = "moon", M = "moon_light" }
+frames = [
+"""
+.
+.
+..........................MM
+...............oo........MMMM
+............oooooooo.....MMMm
+..........oooooooooooo...MMmm
+.........ollllooooooooo...mm
+.........ollllooooooooo
+........ooolloooooooooooYYYYYY
+........oooooooooooooooo....YYYY
+........oooowkoooowkoooo......yy
+.......oooookkooookkooooo....yy
+.....YYoooookkooookkoooOO..yyy
+...YYYY.oppoookookoooppO.yyyy
+..YYY...oooooookkoooOOOyyyy
+.YY.....oooooooooooyyyyy
+yy.......ooooooyyyyyyOO
+yyyy.....yyyyyyyyOOOOOO
+..yyyyyyyyyyooOOOOOOOO
+............oOOOOOOO
+...............OO
+""",
+"""
+.
+.
+.
+...............oo
+............oooooooo
+..........oooooooooooo
+.........ollllooooooooo
+.........ollllooooooooo
+........ooolloooooooooooYYYYYY
+........oooooooooooooooo....MMYY
+........oooowkoooowkoooo...MMMMy
+.......oooookkooookkooooo..MMMm
+.....YYoooookkooookkoooOO..MMmm
+...YYYY.oppoookookoooppO.yyymm
+..YYY...oooooookkoooOOOyyyy
+.YY.....oooooooooooyyyyy
+yy.......ooooooyyyyyyOO
+yyyy.....yyyyyyyyOOOOOO
+..yyyyyyyyyyooOOOOOOOO
+............oOOOOOOO
+...............OO
+""",
+"""
+.
+.
+.
+...............oo
+............oooooooo
+..........oooooooooooo
+.........ollllooooooooo
+.........ollllooooooooo
+........ooolloooooooooooYYYYYY
+........oooooooooooooooo....YYYY
+........oooowkoooowkoooo......yy
+.......oooookkooookkooooo....yy
+.....YYoooookkooookkoooOO..yyy
+...YYYY.oppoookookoooppO.yyyy
+..YYY...oooooookkoooOOOyyyy
+.YY.....oooooooooooyMMMy
+yy.......ooooooyyyyyMMMm
+yyyy.....yyyyyyyyOOMMMmm
+..yyyyyyyyyyooOOOOOOMmmm
+............oOOOOOOO
+...............OO
+""",
+"""
+.
+.
+.
+...............oo
+............oooooooo
+..........oooooooooooo
+.........ollllooooooooo
+.........ollllooooooooo
+........ooolloooooooooooYYYYYY
+........oooooooooooooooo....YYYY
+........oooowkoooowkoooo......yy
+.......oooookkooookkooooo....yy
+.....YYoooookkooookkoooOO..yyy
+...YYYY.oppoookookoooppO.yyyy
+..YYY...oooooookkoooOOOyyyy
+.YY.....oMMMoooooooyyyyy
+yy......MMMMoooyyyyyyOO
+yyyy....MMMmmyyyyOOOOOO
+..yyyyyyMMmmooOOOOOOOO
+............oOOOOOOO
+...............OO
+""",
+"""
+.
+.
+.
+...............oo
+............oooooooo
+..........oooooooooooo
+.........ollllooooooooo
+.........ollllooooooooo
+........ooolloooooooooooYYYYYY
+..MM....oooooooooooooooo....YYYY
+.MMMM...oooooooooooooooo......yy
+.MMMm..oooooooooooooooooo....yy
+.MMmmYYoooookkooookkoooOO..yyy
+..mmYYY.oppoookookoooppO.yyyy
+..YYY...oooooookkoooOOOyyyy
+.YY.....oooooooooooyyyyy
+yy.......ooooooyyyyyyOO
+yyyy.....yyyyyyyyOOOOOO
+..yyyyyyyyyyooOOOOOOOO
+............oOOOOOOO
+...............OO
+""",
+"""
+.
+.
+....MM
+...MMMM........oo
+...MMMm.....oooooooo
+...MMmm...oooooooooooo
+....mm...ollllooooooooo
+.........ollllooooooooo
+........ooolloooooooooooYYYYYY
+........oooooooooooooooo....YYYY
+........oooowkoooowkoooo......yy
+.......oooookkooookkooooo....yy
+.....YYoooookkooookkoooOO..yyy
+...YYYY.oppoookookoooppO.yyyy
+..YYY...oooooookkoooOOOyyyy
+.YY.....oooooooooooyyyyy
+yy.......ooooooyyyyyyOO
+yyyy.....yyyyyyyyOOOOOO
+..yyyyyyyyyyooOOOOOOOO
+............oOOOOOOO
+...............OO
+""",
+"""
+.............MMMm
+.............MMmm
+.............Mmmm
+...............oo
+............oooooooo
+..........oooooooooooo
+.........ollllooooooooo
+.........ollllooooooooo
+........ooolloooooooooooYYYYYY
+........oooooooooooooooo....YYYY
+........oooowkoooowkoooo......yy
+.......oooookkooookkooooo....yy
+.....YYoooookkooookkoooOO..yyy
+...YYYY.oppoookookoooppO.yyyy
+..YYY...oooooookkoooOOOyyyy
+.YY.....oooooooooooyyyyy
+yy.......ooooooyyyyyyOO
+yyyy.....yyyyyyyyOOOOOO
+..yyyyyyyyyyooOOOOOOOO
+............oOOOOOOO
+...............OO
+""",
+"""
+.
+........................MMM
+.......................MMMMm
+...............oo......MMMmm
+............oooooooo...MMmmm
+..........oooooooooooo..mmm
+.........ollllooooooooo
+.........ollllooooooooo
+........ooolloooooooooooYYYYYY
+........oooooooooooooooo....YYYY
+........oooowkoooowkoooo......yy
+.......oooookkooookkooooo....yy
+.....YYoooookkooookkoooOO..yyy
+...YYYY.oppoookookoooppO.yyyy
+..YYY...oooooookkoooOOOyyyy
+.YY.....oooooooooooyyyyy
+yy.......ooooooyyyyyyOO
+yyyy.....yyyyyyyyOOOOOO
+..yyyyyyyyyyooOOOOOOOO
+............oOOOOOOO
+...............OO
+""",
+]

@@ -1,0 +1,156 @@
+# Kosmos: a space-race poster. Red and gold on deep navy, a block-letter
+# banner and a beeping satellite. Swap in your own poster art:
+#   [art.mascot]
+#   image = "my-poster.gif"   # next to this file; a GIF animates
+
+[meta]
+name = "Kosmos"
+author = "Cosmo"
+description = "Space-race poster: red and gold, block letters, a satellite crossing the panel."
+
+[palette]
+bg = "#0d1424"
+surface = "#121b30"
+raised = "#18233d"
+fg = "#f3e9d2"
+dim = "#b9ab8c"
+faint = "#5a5546"
+accent = "#d7263d"
+accent2 = "#ffd34e"
+ok = "#8bc34a"
+warn = "#ffd34e"
+err = "#ff4d4d"
+info = "#e9d8a6"
+border = "#7a1c27"
+border_focus = "accent2"
+selection = "#3a1720"
+metal = "#c8ccd4"
+metal_dark = "#8c929e"
+antenna = "#d6dae2"
+star = "#ffd34e"
+star_dim = "#a07828"
+
+[style]
+layout = "cockpit"
+border = "thick"
+icons = "nerd"
+spinner = "star"
+spinner_fps = 6
+bar = ["■", "□"]
+titles = "upper"
+banner = "КОСМОС"
+
+[art.mascot]
+fps = 3
+legend = { s = "metal", S = "metal_dark", w = "#ffffff", a = "antenna", g = "star", G = "star_dim", p = "accent", P = "border" }
+frames = [
+"""
+.............G
+............GgG
+..g..........G..............g
+..a
+...aaa
+.....aaa
+.......aaa......sssss
+..........aa...swsssss
+aaaaaaa.....aaswwwsssss
+......aaaaaaa.sswwssssS
+.............asssssssSS
+.............asssssSSSS
+......aaaaaaa.ssssSSSSS
+aaaaaaa.....aaassSSSSS
+..........aa....SSSSS
+.......aaa
+.....aaa
+...aaa
+..a
+........G
+.....................G
+.
+""",
+"""
+.
+.
+..G.........................G
+..a
+...aaa
+.....aaa
+.......aaa......sssss..p
+..........aa...swsssss..p
+aaaaaaa.....aaswwwsssss.p
+......aaaaaaa.sswwssssS.p
+.............asssssssSS.p
+.............asssssSSSS.p
+......aaaaaaa.ssssSSSSS.p
+aaaaaaa.....aaassSSSSS..p
+..........aa....SSSSS..p
+.......aaa
+.....aaa
+...aaa
+..a.....G
+.......GgG...........G.......g
+........G...........GgG
+.....................G
+""",
+"""
+.
+..G..........g..............G
+.GgG.......................GgG
+..a.........................G
+...aaa
+.....aaa.................p
+.......aaa......sssss..P..p
+..........aa...swsssss..P.p
+aaaaaaa.....aaswwwsssss.P..p
+......aaaaaaa.sswwssssS.P..p
+.............asssssssSS.P..p
+.............asssssSSSS.P..p
+......aaaaaaa.ssssSSSSS.P.pp
+aaaaaaa.....aaassSSSSS..P.p
+..........aa....SSSSS..P..p
+.......aaa...............pp
+.....aaa.................p
+...aaa
+..a
+.............................G
+.
+.
+""",
+"""
+.
+.............G
+.
+..a........................p
+...aaa.....................p
+.....aaa.................P..p
+.......aaa......sssss..P..P.p
+..........aa...swsssss..P.P..p
+aaaaaaa.....aaswwwsssss.P..P.p
+......aaaaaaa.sswwssssS.P..P.p
+.............asssssssSS.P..P.p
+.............asssssSSSS.P..P.p
+......aaaaaaa.ssssSSSSS.P.PP.p
+aaaaaaa.....aaassSSSSS..P.P..p
+..........aa....SSSSS..P..P.p
+.......aaa...............PP.p
+.....aaa.................P.pp
+...aaa.....................p
+..a..........................G
+........g...................GgG
+.....................g.......G
+.
+""",
+]
+
+[art.badge]
+legend = { r = "accent" }
+pixels = """
+....r....
+....r....
+...rrr...
+rrrrrrrrr
+.rrrrrrr.
+..rrrrr..
+..rr.rr..
+.r.....r.
+"""

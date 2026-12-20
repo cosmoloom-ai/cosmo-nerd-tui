@@ -55,6 +55,8 @@ pub struct Live {
     pub wt_jobs: Vec<u64>,
     /// Cosmo's settings file, when last read (edited in Neovim: read again).
     config_stamp: Option<std::time::SystemTime>,
+    /// Where the `cosmo` command's calls arrive.
+    pub control: Option<cosmo_core::control::Server>,
 }
 
 /// When Cosmo's settings file last changed.
@@ -102,6 +104,7 @@ impl Live {
             agent: cfg.agent.clone(),
             wt_jobs: vec![],
             config_stamp: config_stamp(),
+            control: crate::app::control_server(),
         })
     }
 
@@ -136,11 +139,13 @@ impl Live {
 
     /// Cosmo's settings changed on disk (`:settings`): read again.
     fn reload_config(&mut self, m: &mut Model) {
-        let now = config_stamp();
-        if now == self.config_stamp {
-            return;
+        if config_stamp() != self.config_stamp {
+            self.reload_config_now(m);
         }
-        self.config_stamp = now;
+    }
+
+    pub fn reload_config_now(&mut self, m: &mut Model) {
+        self.config_stamp = config_stamp();
         let cfg = cosmo_core::config::AppConfig::load();
         cosmo_core::term::set_background(cfg.keep_running_in_background, None);
         self.e.orch.set_config(cfg.clone());

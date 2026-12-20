@@ -5,7 +5,10 @@
 use crate::core;
 use crate::theme::{self, Theme};
 use crate::ui;
+mod control;
 mod features;
+
+pub use control::start as control_server;
 
 use crate::live::Live;
 use features::{Done, Lists, Pending};
@@ -54,6 +57,7 @@ fn run_loop(app: &mut App, mouse: bool, fps: u32) -> Result<()> {
         while !app.quit {
             app.m.secs = app.start.elapsed().as_secs_f64();
             app.finish_jobs();
+            app.control();
             app.sync();
             app.m.cursor.set(None);
             app.m.term_area.set(Rect::default());

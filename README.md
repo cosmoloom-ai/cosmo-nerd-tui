@@ -70,6 +70,11 @@ Agents reach Cosmo through the `cosmo` command (messages, tasks,
 questions): it comes with the desktop app, or
 `cargo install --git https://github.com/cosmoloom-ai/cosmo cosmo-cli`.
 
+While it runs, the TUI answers the `cosmo` command's calls about the
+workspace and its agents (`cosmo agent list`, `agent read`, `agent
+prompt`, `file open`, `notification show` …); tabs, panes and layouts are
+the desktop app's.
+
 Long lists (history, pull requests, changes) narrow as you type. Logs,
 diffs, notes and settings open in Neovim.
 

@@ -52,9 +52,11 @@ pub fn run(root: &Path, theme_id: String, layout: Option<String>, tab: Tab, cfg:
 fn run_loop(app: &mut App, mouse: bool, fps: u32) -> Result<()> {
     let mut terminal = ratatui::init();
     if mouse {
-        execute!(std::io::stdout(), EnableMouseCapture)?;
+        _ = execute!(std::io::stdout(), EnableMouseCapture);
     }
-    execute!(std::io::stdout(), EnableBracketedPaste)?;
+    // The legacy Windows console has no bracketed paste: pasted text then
+    // comes as typed keys, which works too.
+    _ = execute!(std::io::stdout(), EnableBracketedPaste);
     let idle = Duration::from_millis(1000 / fps.clamp(1, 60) as u64);
     // While a program has the keyboard its screen keeps up with typing.
     let busy = Duration::from_millis(16);

@@ -329,6 +329,33 @@ impl Engine {
         diagrams::delete(&self.ws.store, key)
     }
 
+    /// Sessions that were running when Cosmo last quit start again (when
+    /// the folder is trusted and Cosmo's settings say so).
+    pub fn resume(&mut self) -> usize {
+        if !self.trusted() {
+            return 0;
+        }
+        self.orch.resume_interrupted()
+    }
+
+    /// Leave and stop everything: every agent, and the background core.
+    pub fn shutdown_all(&mut self) {
+        self.shutdown();
+        cosmo_core::term::quit_completely();
+    }
+
+    /// The colours programs in terminals are drawn with.
+    pub fn vt_theme(&self) -> &vt::Theme {
+        &self.vt_theme
+    }
+
+    /// Leave with the background core on: agents it runs keep running (the
+    /// next start attaches to them), the rest end; sessions are saved.
+    pub fn detach(&mut self) {
+        self.watch.stop.store(true, Ordering::Relaxed);
+        self.orch.detach();
+    }
+
     /// End the agents' processes and save the sessions; the next start
     /// (TUI or app) finds them and can bring them back.
     pub fn shutdown(&mut self) {

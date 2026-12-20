@@ -1,0 +1,486 @@
+//! The app on a real workspace: what the engine knows, put in the model
+//! every frame; the agents' terminals and Neovim sized to their panes.
+
+use crate::core::diagram::Doc;
+use crate::core::editor::{self, Editor, Start};
+use crate::core::engine::{Engine, NewSession, TermColors};
+use crate::theme::Theme;
+use crate::ui::model::{Focus, Level, Model, RadarRow, SessionRow, State, Tab, WorktreeRow};
+use anyhow::{Result, anyhow};
+use cosmo_core::diagrams::Kind;
+use cosmo_core::providers::AgentKind;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// How often the diagram and screen lists are read again.
+const LISTS_EVERY: Duration = Duration::from_secs(2);
+/// A changed diagram is saved once it has been still this long.
+const SAVE_AFTER: Duration = Duration::from_millis(700);
+/// Lines of a finished session's log shown in its pane.
+const LOG_LINES: usize = 12;
+
+pub struct Live {
+    pub e: Engine,
+    /// The sessions' ids and folders, in the model's order.
+    pub ids: Vec<String>,
+    pub cwds: Vec<PathBuf>,
+    /// The worktrees' folders, in the model's order.
+    pub wt_paths: Vec<PathBuf>,
+    /// The diagrams' keys, in the model's order.
+    pub diagram_keys: Vec<String>,
+    /// Neovim, one per checkout.
+    editors: HashMap<PathBuf, Editor>,
+    /// The `nvim` to start, or why there is none.
+    nvim: Result<PathBuf, String>,
+    /// Neovim of this checkout could not start: why.
+    nvim_failed: HashMap<PathBuf, String>,
+    /// Neovim quit on its own (`:qa`) since last asked.
+    pub editor_closed: bool,
+    /// A diagram was loaded: the canvas fits it on its next frame.
+    pub doc_loaded: bool,
+    /// The selected diagram changed: when it was seen changing.
+    doc_edit: Option<Instant>,
+    lists_at: Option<Instant>,
+    worktree_gen: Option<u64>,
+    /// The session Cosmo was told is on screen.
+    viewing: Option<Option<String>>,
+    term_size: (u16, u16),
+    code_size: (u16, u16),
+    /// New sessions get their own worktree.
+    pub worktrees: bool,
+    /// The agent `:hire` starts when none is named.
+    pub agent: Option<String>,
+}
+
+/// The theme's colours for programs in terminals.
+pub fn term_colors(t: &Theme) -> TermColors {
+    let c = |name: &str| {
+        let r = t.c(name);
+        (r.0, r.1, r.2)
+    };
+    TermColors { bg: c("bg"), fg: c("fg"), cursor: c("accent"), selection: c("selection"), ansi: t.ansi.map(|r| (r.0, r.1, r.2)) }
+}
+
+impl Live {
+    pub fn open(root: &Path, t: &Theme, cfg: &crate::config::Config) -> Result<Live> {
+        let mut e = Engine::open(root)?;
+        // Agents run in Cosmo's background core (this program with
+        // --pty-daemon) when Cosmo's settings keep them running.
+        cosmo_core::term::set_background(e.config.keep_running_in_background, std::env::current_exe().ok());
+        cosmo_core::term::warm_background();
+        e.set_colors(term_colors(t));
+        e.resume();
+        let nvim = editor::find(&cfg.editor).map(|(p, _)| p).ok_or_else(|| format!("\"{}\" is not Neovim, or is not on PATH", cfg.editor));
+        Ok(Live {
+            e,
+            ids: vec![],
+            cwds: vec![],
+            wt_paths: vec![],
+            diagram_keys: vec![],
+            editors: HashMap::new(),
+            nvim,
+            nvim_failed: HashMap::new(),
+            editor_closed: false,
+            doc_loaded: false,
+            doc_edit: None,
+            lists_at: None,
+            worktree_gen: None,
+            viewing: None,
+            term_size: (80, 24),
+            code_size: (80, 24),
+            worktrees: cfg.worktrees,
+            agent: cfg.agent.clone(),
+        })
+    }
+
+    pub fn set_theme(&mut self, t: &Theme) {
+        self.e.set_colors(term_colors(t));
+    }
+
+    /// The selected session's id.
+    pub fn selected(&self, m: &Model) -> Option<String> {
+        self.ids.get(m.selected).cloned()
+    }
+
+    /// Everything the engine knows, into the model.
+    pub fn sync(&mut self, m: &mut Model, t: &Theme) {
+        self.e.tick();
+        m.workspace = self.e.name();
+        let now = cosmo_core::automations::schedule::local_time(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0));
+        m.clock = now.rsplit(' ').next().unwrap_or_default().to_string();
+        self.sessions(m, t);
+        self.worktree_rows(m);
+        if self.lists_at.is_none_or(|at| at.elapsed() >= LISTS_EVERY) {
+            self.lists_at = Some(Instant::now());
+            self.lists(m);
+        }
+        self.diagram(m);
+        self.panes(m, t);
+    }
+
+    fn sessions(&mut self, m: &mut Model, t: &Theme) {
+        let selected = self.ids.get(m.selected).cloned();
+        let runs = self.e.runs();
+        self.ids = runs.iter().map(|r| r.id.clone()).collect();
+        self.cwds = runs.iter().map(|r| r.cwd.clone()).collect();
+        m.sessions = runs
+            .iter()
+            .map(|r| SessionRow { id: r.id.clone(), title: r.title.clone(), agent: r.agent.label().to_string(), state: State::from_run(r.state), branch: r.branch.clone(), context: None, turns: 0, last: r.last_line.clone(), unseen: r.unseen })
+            .collect();
+        m.selected = selected.and_then(|id| self.ids.iter().position(|x| *x == id)).unwrap_or(0).min(self.ids.len().saturating_sub(1));
+        // Cosmo marks a session seen (and wakes a sleeping one) when shown.
+        let on_screen = (m.tab == Tab::Sessions).then(|| self.ids.get(m.selected).cloned()).flatten();
+        if self.viewing.as_ref() != Some(&on_screen) {
+            self.e.view(on_screen.as_deref());
+            self.viewing = Some(on_screen);
+        }
+        for (id, needs) in self.e.notices() {
+            let title = runs.iter().find(|r| r.id == id).map(|r| r.title.clone()).unwrap_or_default();
+            let (level, key) = if needs { (Level::Warn, "notice.needs") } else { (Level::Ok, "notice.done") };
+            let text = t.text_with(key, &|k| (k == "title").then(|| title.clone()));
+            m.notices.insert(0, (level, text.clone()));
+            m.notices.truncate(30);
+            m.say(level, text);
+        }
+    }
+
+    fn worktree_rows(&mut self, m: &mut Model) {
+        let generation = self.e.worktree_generation();
+        if self.worktree_gen == Some(generation) {
+            return;
+        }
+        self.worktree_gen = Some(generation);
+        let list = self.e.worktrees();
+        let report = self.e.radar();
+        let name = |p: &Path| list.iter().find(|w| w.path == p).and_then(|w| w.branch.clone()).unwrap_or_else(|| p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default());
+        m.radar = report
+            .meetings
+            .iter()
+            .flat_map(|mt| {
+                let (a, b) = (name(&report.checkouts[mt.a].path), name(&report.checkouts[mt.b].path));
+                mt.clashes.iter().map(move |c| RadarRow { a: a.clone(), b: b.clone(), file: c.path.clone(), conflict: c.kind.is_conflict() })
+            })
+            .collect();
+        m.worktrees = list
+            .iter()
+            .map(|w| {
+                let branch = w.branch.clone().unwrap_or_else(|| w.head.chars().take(8).collect());
+                let (ahead, behind, dirty) = w.status.as_ref().map(|s| (s.ahead, s.behind, s.dirty)).unwrap_or((0, 0, 0));
+                let mine: Vec<&RadarRow> = m.radar.iter().filter(|r| r.a == branch || r.b == branch).collect();
+                let radar = (!mine.is_empty()).then(|| (mine.iter().any(|r| r.conflict), mine.len()));
+                WorktreeRow { branch, is_main: w.is_main, ahead, behind, dirty, radar }
+            })
+            .collect();
+        self.wt_paths = list.iter().map(|w| w.path.clone()).collect();
+        m.branch = list.iter().find(|w| w.is_main).and_then(|w| w.branch.clone()).unwrap_or_default();
+        if m.sel_worktree.is_some_and(|i| i >= m.worktrees.len()) {
+            m.sel_worktree = None;
+        }
+    }
+
+    fn lists(&mut self, m: &mut Model) {
+        let diagrams = self.e.diagrams();
+        let current = self.diagram_keys.get(m.sel_diagram).cloned();
+        self.diagram_keys = diagrams.iter().map(|(k, _)| k.clone()).collect();
+        m.diagrams = diagrams.iter().map(|(_, d)| (d.title.clone(), Kind::from_id(&d.kind).map(|k| k.tag()).unwrap_or("?"))).collect();
+        // The open diagram may have moved (a new one sorts in).
+        let open = m.doc.as_ref().and_then(|d| d.key.clone()).or(current);
+        m.sel_diagram = open.and_then(|k| self.diagram_keys.iter().position(|x| *x == k)).unwrap_or(m.sel_diagram).min(self.diagram_keys.len().saturating_sub(1));
+        m.screens = self.e.screens().into_iter().map(|s| (s.name, s.title)).collect();
+        if m.sel_screen >= m.screens.len() {
+            m.sel_screen = 0;
+        }
+    }
+
+    /// The selected diagram, loaded; a changed one saved once it is still.
+    fn diagram(&mut self, m: &mut Model) {
+        let want = self.diagram_keys.get(m.sel_diagram).cloned();
+        let have = m.doc.as_ref().and_then(|d| d.key.clone());
+        if want.is_some() && want != have {
+            self.save_doc(m);
+            if let Some(key) = want
+                && let Ok(d) = self.e.diagram(&key)
+            {
+                m.doc = Some(Doc::new(Some(key), d));
+                self.doc_loaded = true;
+                self.doc_edit = None;
+            }
+        }
+        let Some(doc) = m.doc.as_ref() else { return };
+        if !doc.dirty || doc.dragging() {
+            self.doc_edit = None;
+            return;
+        }
+        match self.doc_edit {
+            None => self.doc_edit = Some(Instant::now()),
+            Some(at) if at.elapsed() >= SAVE_AFTER => self.save_doc(m),
+            Some(_) => {}
+        }
+    }
+
+    /// Writes the open diagram if it changed.
+    pub fn save_doc(&mut self, m: &mut Model) {
+        let Some(doc) = m.doc.as_mut() else { return };
+        if !doc.dirty {
+            return;
+        }
+        let key = doc.key.clone().unwrap_or_else(|| self.e.new_diagram_key(&doc.d.title));
+        match self.e.save_diagram(&key, &doc.d) {
+            Ok(saved) => {
+                doc.key = Some(saved);
+                doc.dirty = false;
+                self.doc_edit = None;
+                self.lists_at = None;
+            }
+            Err(e) => m.say(Level::Err, format!("could not save the diagram: {e:#}")),
+        }
+    }
+
+    /// A new diagram of `kind` named `title`: saved, then shown.
+    pub fn new_diagram(&mut self, m: &mut Model, kind: Kind, title: &str) {
+        self.save_doc(m);
+        let mut doc = Doc::blank(kind, title);
+        doc.key = Some(self.e.new_diagram_key(title));
+        m.doc = Some(doc);
+        self.save_doc(m);
+        self.lists(m);
+        self.doc_loaded = true;
+    }
+
+    /// The checkout the Code tab works in: the worktree picked in the
+    /// list, else the selected session's folder, else the workspace.
+    pub fn code_root(&self, m: &Model) -> PathBuf {
+        if let Some(p) = m.sel_worktree.and_then(|i| self.wt_paths.get(i)) {
+            return p.clone();
+        }
+        if let Some(c) = self.cwds.get(m.selected).filter(|c| c.is_dir()) {
+            return c.clone();
+        }
+        self.e.root().to_path_buf()
+    }
+
+    /// Neovim in `root`, started when it is not running.
+    fn editor(&mut self, root: &Path) -> Option<&mut Editor> {
+        if let Some(ed) = self.editors.get(root)
+            && !ed.alive()
+        {
+            self.editors.remove(root);
+            self.editor_closed = true;
+            return None;
+        }
+        if !self.editors.contains_key(root) {
+            let program = self.nvim.clone().ok()?;
+            if self.nvim_failed.contains_key(root) {
+                return None;
+            }
+            let (cols, rows) = self.code_size;
+            match Editor::start(Start { program, root: root.to_path_buf(), file: None, clean: false }, cols, rows) {
+                Ok(ed) => {
+                    self.editors.insert(root.to_path_buf(), ed);
+                }
+                Err(e) => {
+                    self.nvim_failed.insert(root.to_path_buf(), format!("{e:#}"));
+                    return None;
+                }
+            }
+        }
+        self.editors.get_mut(root)
+    }
+
+    /// Opens `file` (relative to the Code tab's checkout) at `line`.
+    pub fn open_file(&mut self, m: &Model, file: &str, line: Option<u32>) -> Result<()> {
+        let root = self.code_root(m);
+        let path = if Path::new(file).is_absolute() { PathBuf::from(file) } else { root.join(file) };
+        let ed = self.editor(&root).ok_or_else(|| anyhow!("Neovim is not running"))?;
+        // A fresh one needs a moment before its socket answers.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            match ed.open(&path, line) {
+                Ok(()) => return Ok(()),
+                Err(e) if Instant::now() >= deadline => return Err(e),
+                Err(_) => std::thread::sleep(Duration::from_millis(60)),
+            }
+        }
+    }
+
+    /// Changes not written in any Neovim.
+    pub fn unsaved(&self) -> usize {
+        self.editors.values().filter(|e| e.alive()).map(|e| e.unsaved().unwrap_or(0)).sum()
+    }
+
+    /// The program in the focused pane gets a key.
+    pub fn key_to_pane(&mut self, m: &Model, key: &crate::core::keys::Key) {
+        match m.focus {
+            Focus::Agent => {
+                if let Some(id) = self.selected(m) {
+                    self.e.key(&id, key);
+                }
+            }
+            Focus::Editor => {
+                let root = self.code_root(m);
+                if let Some(ed) = self.editors.get(&root) {
+                    ed.key(key);
+                }
+            }
+            Focus::Cosmo => {}
+        }
+    }
+
+    pub fn paste_to_pane(&mut self, m: &Model, text: &str) {
+        match m.focus {
+            Focus::Agent => {
+                if let Some(id) = self.selected(m) {
+                    self.e.paste(&id, text);
+                }
+            }
+            Focus::Editor => {
+                let root = self.code_root(m);
+                if let Some(ed) = self.editors.get(&root) {
+                    ed.paste(text);
+                }
+            }
+            Focus::Cosmo => {}
+        }
+    }
+
+    /// The mouse over a pane, at a cell of it.
+    pub fn mouse_to_pane(&mut self, m: &Model, action: cosmo_core::vt::MouseAction, button: Option<cosmo_core::vt::MouseButton>, col: u16, row: u16, held: bool) {
+        use cosmo_core::vt::MouseButton as B;
+        match m.tab {
+            Tab::Sessions => {
+                let Some(id) = self.selected(m) else { return };
+                let Some(term) = self.e.orch.terminal(&id) else { return };
+                if term.with(|v| v.mouse_tracking()).unwrap_or(false) {
+                    let bytes = term.with(|v| v.encode_mouse(action, button, cosmo_core::vt::Mods::default(), col as f32 + 0.5, row as f32 + 0.5, 1., 1., held)).unwrap_or_default();
+                    if !bytes.is_empty() {
+                        term.input(&bytes);
+                    }
+                } else if let Some(b @ (B::WheelUp | B::WheelDown)) = button {
+                    self.e.scroll(&id, if b == B::WheelUp { -3 } else { 3 });
+                }
+            }
+            Tab::Code => {
+                let root = self.code_root(m);
+                if let Some(ed) = self.editors.get(&root) {
+                    ed.mouse(action, button, col, row, held);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The selected agent's screen and Neovim's, sized to their panes, and
+    /// who gets the keys.
+    fn panes(&mut self, m: &mut Model, t: &Theme) {
+        let area = m.term_area.get();
+        if area.width > 1 && area.height > 1 {
+            self.term_size = (area.width, area.height);
+        }
+        let sel = self.selected(m);
+        let run = sel.as_ref().and_then(|id| self.e.run(id));
+        let has_term = sel.as_ref().is_some_and(|id| self.e.orch.has_terminal(id));
+        m.term_frame = match (&sel, has_term) {
+            (Some(id), true) => self.e.frame(id, self.term_size.0, self.term_size.1),
+            _ => None,
+        };
+        let live_agent = run.as_ref().is_some_and(|r| r.state.is_live()) && m.term_frame.is_some();
+
+        let area = m.code_area.get();
+        if area.width > 1 && area.height > 1 {
+            self.code_size = (area.width, area.height);
+        }
+        m.code_frame = None;
+        let mut editor_up = false;
+        if m.tab == Tab::Code {
+            let root = self.code_root(m);
+            m.code_file = crate::theme::user::pretty(&root);
+            let (cols, rows) = self.code_size;
+            let vt = self.e.vt_theme().clone();
+            if let Some(ed) = self.editor(&root) {
+                m.code_frame = Some(ed.frame(&vt, cols, rows));
+                editor_up = true;
+            }
+        }
+        m.focus = match m.tab {
+            Tab::Sessions if live_agent => Focus::Agent,
+            Tab::Code if editor_up => Focus::Editor,
+            _ => Focus::Cosmo,
+        };
+        if m.focus == Focus::Cosmo {
+            m.prefix = false;
+        }
+        m.pane_note = self.note(m, t, run.as_ref());
+    }
+
+    /// What an empty pane says.
+    fn note(&self, m: &Model, t: &Theme, run: Option<&cosmo_core::orchestrator::RunInfo>) -> Option<(String, Vec<String>)> {
+        let key = |action: &str| m.keymap.labels(action).into_iter().next().unwrap_or_default();
+        let fill = |k: &str, vars: &[(&str, String)]| t.text_with(k, &|name| vars.iter().find(|(n, _)| *n == name).map(|(_, v)| v.clone()));
+        match m.tab {
+            Tab::Sessions => {
+                if !self.e.trusted() {
+                    return Some((t.text("pane.untrusted"), vec![t.text("pane.untrusted_hint")]));
+                }
+                let Some(r) = run else {
+                    return Some((t.text("pane.no_sessions"), vec![fill("pane.no_sessions_hint", &[("key", key("new"))])]));
+                };
+                if m.term_frame.is_some() {
+                    return None;
+                }
+                if r.state.is_live() {
+                    return Some((fill("pane.starting", &[("agent", r.agent.label().to_string())]), vec![]));
+                }
+                let mut lines = vec![t.text("pane.stopped_hint"), String::new()];
+                let log = self.e.orch.log(&r.id);
+                lines.extend(log.iter().rev().take(LOG_LINES).rev().cloned());
+                Some((fill("pane.stopped", &[("title", r.title.clone())]), lines))
+            }
+            Tab::Code => {
+                if m.code_frame.is_some() {
+                    return None;
+                }
+                match &self.nvim {
+                    Err(why) => Some((t.text("pane.no_nvim"), vec![why.clone(), t.text("pane.no_nvim_hint")])),
+                    Ok(_) => match self.nvim_failed.get(&self.code_root(m)) {
+                        Some(why) => Some((t.text("pane.nvim_failed"), vec![why.clone()])),
+                        None => Some((t.text("pane.nvim_starting"), vec![])),
+                    },
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Starts a session; the agent by id or name, else the configured one,
+    /// else the first installed. The folder must be trusted.
+    pub fn hire(&mut self, agent: Option<&str>, prompt: &str) -> Result<String> {
+        let choices = self.e.agents();
+        let pick = |w: &str| choices.iter().find(|a| a.id.eq_ignore_ascii_case(w) || a.label.eq_ignore_ascii_case(w)).map(|a| a.kind);
+        let kind: AgentKind = match agent.or(self.agent.as_deref()) {
+            Some(w) => pick(w).ok_or_else(|| anyhow!("no agent named {w}: {}", choices.iter().map(|a| a.id).collect::<Vec<_>>().join(", ")))?,
+            None => choices.iter().find(|a| a.installed == Some(true)).or(choices.first()).map(|a| a.kind).ok_or_else(|| anyhow!("no agent is installed"))?,
+        };
+        let title: String = prompt.lines().next().unwrap_or_default().chars().take(48).collect();
+        let worktree = self.worktrees && cosmo_core::git::may_read(self.e.root()) && !self.wt_paths.is_empty();
+        let id = self.e.start(NewSession { agent: kind, title, prompt: prompt.to_string(), worktree })?;
+        self.ids.insert(0, id.clone());
+        Ok(id)
+    }
+
+    /// Leaving: Neovims end, agents keep running in Cosmo's background
+    /// core when it is on (the next start finds them), sessions are saved.
+    /// `everything`: the agents and the background core end too.
+    pub fn close(&mut self, m: &mut Model, everything: bool) {
+        self.save_doc(m);
+        for ed in self.editors.values() {
+            ed.kill();
+        }
+        self.editors.clear();
+        if everything {
+            self.e.shutdown_all();
+        } else {
+            self.e.detach();
+        }
+    }
+}

@@ -18,15 +18,19 @@ pub const COMMANDS: &[Spec] = &[
     Spec { name: "layoff", aliases: &["stop-all"], usage: "", summary: "stop every running agent (sessions stay)" },
     Spec { name: "rehire", aliases: &["reopen", "resume"], usage: "", summary: "bring the selected stopped session back" },
     Spec { name: "standup", aliases: &["status"], usage: "", summary: "what every agent is doing, in one list" },
+    Spec { name: "rename", aliases: &["title"], usage: "<title>", summary: "give the selected session another title" },
+    Spec { name: "remove", aliases: &["forget"], usage: "", summary: "forget the selected stopped session (its worktree stays)" },
     Spec { name: "edit", aliases: &["e", "nvim"], usage: "[file[:line]]", summary: "open a file in Neovim" },
     Spec { name: "radar", aliases: &["conflicts"], usage: "", summary: "where worktrees change the same code" },
     Spec { name: "diagram", aliases: &["d"], usage: "[kind] [title]", summary: "a new diagram" },
+    Spec { name: "label", aliases: &["box"], usage: "<text>", summary: "rename the picked box of the diagram" },
     Spec { name: "screen", aliases: &["open"], usage: "<name>", summary: "open a screen in the browser" },
     Spec { name: "theme", aliases: &["colorscheme"], usage: "[id | new <id> [from]]", summary: "pick a theme, or start your own" },
     Spec { name: "layout", aliases: &[], usage: "<name>", summary: "switch layout (orbit, cockpit, arcade, zen or yours)" },
     Spec { name: "trust", aliases: &[], usage: "", summary: "let agents run in this folder" },
     Spec { name: "help", aliases: &["h", "?"], usage: "", summary: "keys and commands" },
     Spec { name: "quit", aliases: &["q", "q!", "qa", "qa!"], usage: "", summary: "leave (agents keep running in Cosmo's background core)" },
+    Spec { name: "lights-out", aliases: &["shutdown"], usage: "", summary: "leave and stop every agent, the background core too" },
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +40,9 @@ pub enum Command {
     Layoff,
     Rehire,
     Standup,
+    Rename(String),
+    Remove,
+    Label(String),
     Edit { file: Option<String>, line: Option<u32> },
     Radar,
     Diagram { kind: Option<String>, title: String },
@@ -49,6 +56,7 @@ pub enum Command {
     Help,
     /// `!`: also when Neovim has unsaved changes.
     Quit { force: bool },
+    LightsOut,
 }
 
 /// The spec a word names (a name or an alias).
@@ -105,6 +113,9 @@ pub fn parse(line: &str) -> Result<Command, String> {
         "layoff" => Command::Layoff,
         "rehire" => Command::Rehire,
         "standup" => Command::Standup,
+        "rename" => Command::Rename(need("a title")?),
+        "remove" => Command::Remove,
+        "label" => Command::Label(need("the box's text")?),
         "edit" => {
             if rest.is_empty() {
                 Command::Edit { file: None, line: None }
@@ -149,6 +160,7 @@ pub fn parse(line: &str) -> Result<Command, String> {
         "trust" => Command::Trust,
         "help" => Command::Help,
         "quit" => Command::Quit { force: word.ends_with('!') },
+        "lights-out" => Command::LightsOut,
         other => return Err(format!(":{other} is not ready yet")),
     })
 }

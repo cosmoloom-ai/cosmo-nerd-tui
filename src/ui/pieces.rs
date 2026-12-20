@@ -241,6 +241,10 @@ pub fn state_label(t: &Theme, s: State) -> String {
 
 /// The mode, as the theme words it.
 pub fn mode(t: &Theme, m: &Model) -> String {
+    if m.prefix {
+        // The prefix was pressed: the next key is Cosmo's.
+        return t.text("mode.prefix");
+    }
     t.text(&format!("mode.{}", super::tree::tab_id(m.tab)))
 }
 
@@ -767,6 +771,14 @@ fn diagrams(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
 fn terminal(t: &Theme, m: &Model, n: &Node, area: Rect, buf: &mut Buffer) {
     fill(buf, area, t, "bg");
     m.hits.add(area, Act::Pane);
+    if m.live {
+        m.term_area.set(area);
+        match &m.term_frame {
+            Some(f) => frame(f, area, buf, m.focus == super::model::Focus::Agent, &m.cursor),
+            None => pane_note(t, m, area, buf),
+        }
+        return;
+    }
     let mut p = Paragraph::new(widgets::ansi_lines(t, &m.term)).style(on(t, "fg", "bg"));
     if n.flag("wrap") == Some(true) {
         p = p.wrap(Wrap { trim: false });
@@ -787,9 +799,76 @@ fn terminal(t: &Theme, m: &Model, n: &Node, area: Rect, buf: &mut Buffer) {
     }
 }
 
+/// A program's screen (an agent's, Neovim's) as its terminal drew it,
+/// cell for cell; the cursor goes to the real terminal when `focused`.
+fn frame(f: &cosmo_core::vt::Frame, area: Rect, buf: &mut Buffer, focused: bool, cursor: &std::cell::Cell<Option<(u16, u16)>>) {
+    let rgb = |c: cosmo_core::vt::Rgb| ratatui::style::Color::Rgb(c.0, c.1, c.2);
+    for (r, row) in f.rows.iter().enumerate().take(area.height as usize) {
+        let y = area.y + r as u16;
+        let mut skip = false;
+        for (c, cell) in row.iter().enumerate().take(area.width as usize) {
+            let x = area.x + c as u16;
+            let Some(out) = buf.cell_mut((x, y)) else { continue };
+            if skip {
+                // The second column of a wide character.
+                skip = false;
+                out.set_symbol("");
+                continue;
+            }
+            let mut style = Style::default().fg(rgb(cell.fg));
+            if let Some(bg) = cell.bg {
+                style = style.bg(rgb(bg));
+            } else {
+                style = style.bg(rgb(f.bg));
+            }
+            let mut md = Modifier::empty();
+            for (on, flag) in [(cell.bold, Modifier::BOLD), (cell.italic, Modifier::ITALIC), (cell.faint, Modifier::DIM), (cell.underline.is_some(), Modifier::UNDERLINED), (cell.strike, Modifier::CROSSED_OUT)] {
+                if on {
+                    md |= flag;
+                }
+            }
+            style = style.add_modifier(md);
+            let text = if cell.text.is_empty() { " " } else { cell.text.as_str() };
+            if cell.wide && c + 1 >= area.width as usize {
+                // A wide character cut by the edge: a space in its place.
+                out.set_symbol(" ").set_style(style);
+                continue;
+            }
+            out.set_symbol(text).set_style(style);
+            skip = cell.wide;
+        }
+    }
+    if focused
+        && let Some(cur) = f.cursor
+        && cur.col < area.width
+        && cur.row < area.height
+    {
+        cursor.set(Some((area.x + cur.col, area.y + cur.row)));
+    }
+}
+
+/// What a pane says when it has no program to show.
+fn pane_note(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
+    let Some((title, lines)) = &m.pane_note else { return };
+    let inner = area.inner(Margin { horizontal: 2, vertical: 1 });
+    let mut out = vec![Line::styled(title.clone(), fg(t, "fg").add_modifier(Modifier::BOLD)), Line::from("")];
+    out.extend(lines.iter().map(|l| Line::styled(l.clone(), fg(t, "dim"))));
+    Paragraph::new(out).wrap(Wrap { trim: false }).render(inner, buf);
+}
+
 /// Neovim's screen. Here a made-up one (line numbers, the cursor line, a
 /// status line); the app draws Neovim's own frame.
 fn editor(t: &Theme, m: &Model, inner: Rect, buf: &mut Buffer) {
+    if m.live {
+        fill(buf, inner, t, "bg");
+        m.hits.add(inner, Act::Pane);
+        m.code_area.set(inner);
+        match &m.code_frame {
+            Some(f) => frame(f, inner, buf, m.focus == super::model::Focus::Editor, &m.cursor),
+            None => pane_note(t, m, inner, buf),
+        }
+        return;
+    }
     if inner.height < 3 || inner.width < 8 {
         return;
     }

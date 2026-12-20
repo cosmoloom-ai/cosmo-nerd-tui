@@ -335,6 +335,34 @@ pub struct Model {
     pub sel_screen: usize,
     /// A worktree picked in the list: the Code tab opens it.
     pub sel_worktree: Option<usize>,
+    /// The app (not a preview): the panes show real programs.
+    pub live: bool,
+    /// The selected agent's screen, from its terminal (the app).
+    pub term_frame: Option<cosmo_core::vt::Frame>,
+    /// Neovim's screen (the app).
+    pub code_frame: Option<cosmo_core::vt::Frame>,
+    /// Where the agent's and Neovim's screens were last drawn: the app
+    /// sizes their terminals to these.
+    pub term_area: std::cell::Cell<ratatui::layout::Rect>,
+    pub code_area: std::cell::Cell<ratatui::layout::Rect>,
+    /// Who gets the keys.
+    pub focus: Focus,
+    /// The prefix key was pressed: the next key is Cosmo's.
+    pub prefix: bool,
+    /// Where the terminal's own cursor goes this frame (the focused pane's).
+    pub cursor: std::cell::Cell<Option<(u16, u16)>>,
+    /// What a pane shows when it has no program: (title, lines).
+    pub pane_note: Option<(String, Vec<String>)>,
+}
+
+/// Who gets the keys: Cosmo, or the program in a pane (the prefix key
+/// comes first for Cosmo's own then).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Focus {
+    #[default]
+    Cosmo,
+    Agent,
+    Editor,
 }
 
 impl Model {
@@ -428,8 +456,36 @@ impl Model {
             sel_diagram: 0,
             sel_screen: 0,
             sel_worktree: None,
+            live: false,
+            term_frame: None,
+            code_frame: None,
+            term_area: Default::default(),
+            code_area: Default::default(),
+            focus: Focus::Cosmo,
+            prefix: false,
+            cursor: Default::default(),
+            pane_note: None,
         };
         m.set_tab(tab);
+        m
+    }
+
+    /// An empty model for the app: the engine fills it every frame.
+    pub fn empty(tab: Tab) -> Model {
+        let mut m = Model::demo(tab, 0.);
+        m.live = true;
+        m.workspace.clear();
+        m.branch.clear();
+        m.sessions.clear();
+        m.term.clear();
+        m.code.clear();
+        m.code_file.clear();
+        m.worktrees.clear();
+        m.radar.clear();
+        m.diagrams.clear();
+        m.screens.clear();
+        m.notices.clear();
+        m.doc = None;
         m
     }
 

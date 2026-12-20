@@ -49,14 +49,28 @@ See [docs/layouts.md](docs/layouts.md). Keys, the hints in the status
 line and commands of your own are in `config.toml`
 ([docs/config.md](docs/config.md)); `cosmo-nerd-tui keys` prints them all.
 
-## Status
-
-The core works (sessions, keys, worktrees and the radar through
-`cosmo-core`; diagram editing with undo). The screens are layout templates
-with made-up data while the look is being settled:
+## Running it
 
 ```sh
-cargo run -- --preview orbit      # or cockpit, arcade, zen
+cargo install --path .
+cosmo-nerd-tui                    # the workspace in this folder
+cosmo-nerd-tui ~/code/project     # or another one
+```
+
+It opens the folder as a Cosmo workspace, the same one the desktop app
+uses. The first agent you hire asks whether the folder is trusted (agents
+run commands in it). The Code tab runs your Neovim in the selected
+worktree; the Screens tab opens a screen in your default browser.
+
+When you quit, agents keep running in Cosmo's background core, and the
+next start (of the TUI or the desktop app) finds them. `:lights-out` stops
+them all and leaves.
+
+To try themes and layouts without a workspace, the preview uses made-up
+data:
+
+```sh
+cosmo-nerd-tui --preview orbit    # or cockpit, arcade, zen
 ```
 
 In the preview, `Tab` or `1`-`4` switches tabs, `t` opens the theme
@@ -80,12 +94,19 @@ with completion, and takes aliases of your own:
 | `:layoff` | `:stop-all` | stop every running agent (asks first; sessions stay) |
 | `:rehire` | `:reopen` | bring the selected session back |
 | `:standup` | `:status` | what every agent is doing |
+| `:rename title` | `:title` | give the selected session another title |
+| `:remove` | `:forget` | forget a stopped session (its worktree stays) |
 | `:e file[:line]` | `:edit`, `:nvim` | open a file in Neovim |
 | `:radar` | `:conflicts` | where worktrees change the same code |
+| `:diagram [kind] [title]` | `:d` | a new diagram (no kind: pick one) |
+| `:label text` | `:box` | rename the picked box of the diagram |
+| `:screen name` | `:open` | open a screen in your browser |
+| `:trust` | | let agents run in this folder |
 | `:theme [id]` | `:colorscheme` | the theme picker, or switch to one |
 | `:theme new id [from]` | | a theme of your own, then edit its file |
 | `:layout name` | | orbit, cockpit, arcade, zen, or one of yours |
 | `:q` | `:quit` | leave; agents keep running in Cosmo's background core |
+| `:lights-out` | `:shutdown` | leave and stop every agent |
 
 ## Mouse
 

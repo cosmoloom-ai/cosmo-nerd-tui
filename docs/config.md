@@ -17,7 +17,7 @@ fps = 12                        # frames a second while something moves
 live_reload = true              # redraw when a theme or layout file is saved
 
 [keys]
-quit = ["ctrl+q"]               # replaces q, esc and ctrl+c
+quit = ["ctrl+q"]               # replaces q and ctrl+c
 themes = ["T"]
 down = ["j", "down", "ctrl+n"]
 
@@ -56,7 +56,7 @@ shift), or a name: `enter`, `esc`, `tab`, `space`, `backspace`, `delete`,
 
 | action | default | |
 |---|---|---|
-| `quit` | `q` `esc` `ctrl+c` | leave |
+| `quit` | `q` `ctrl+c` | leave (asks first when Neovim has unsaved changes) |
 | `command` | `:` | the command line |
 | `help` | `?` | every command |
 | `next_tab`, `prev_tab` | `tab`, `shift+tab` | the next tab, the one before |

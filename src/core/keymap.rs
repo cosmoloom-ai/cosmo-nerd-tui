@@ -86,6 +86,18 @@ impl Key {
         match (&self.key, code) {
             // A character carries its own case: `L` is shift+l.
             (Name::Char(c), KeyCode::Char(got)) => {
+                // Without the kitty protocol, terminals send ctrl+\ ] ^ _
+                // as the bytes of ctrl+4 5 6 7.
+                let alias = match got {
+                    '4' => '\\',
+                    '5' => ']',
+                    '6' => '^',
+                    '7' => '_',
+                    other => other,
+                };
+                if self.ctrl && alias == *c {
+                    return true;
+                }
                 if self.ctrl || self.alt {
                     got.eq_ignore_ascii_case(c) && (!self.shift || shift || got.is_uppercase())
                 } else {
@@ -161,7 +173,7 @@ impl Key {
 /// Every action, by section: (section, action, default keys, what it does).
 /// The section is `[keys]` (""), `[keys.diagram]`, `[keys.menu]` or `[keys.question]`.
 pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
-    ("", "quit", &["q", "esc", "ctrl+c"], "leave"),
+    ("", "quit", &["q", "ctrl+c"], "leave"),
     ("", "command", &[":"], "the command line"),
     ("", "help", &["?"], "every command"),
     ("", "next_tab", &["tab"], "the next tab"),
@@ -400,6 +412,8 @@ mod tests {
         assert!(k("space").matches(KeyCode::Char(' '), none));
         assert!(k("f5").matches(KeyCode::F(5), none));
         assert!(k("ctrl++").matches(KeyCode::Char('+'), KeyModifiers::CONTROL));
+        assert!(k("ctrl+\\").matches(KeyCode::Char('4'), KeyModifiers::CONTROL), "as terminals send it");
+        assert!(k("ctrl+\\").matches(KeyCode::Char('\\'), KeyModifiers::CONTROL), "with the kitty protocol");
         assert_eq!(k("ctrl+\\").label(), "^\\");
         for spec in ["ctrl+c", "shift+tab", "L", "ctrl+\\", "alt+enter", "f5"] {
             assert_eq!(k(spec).spec(), spec);

@@ -8,6 +8,36 @@ The built-in themes are `orbit` (the base), `kosmos`, `arcade` and
 `phosphor`. Their files are in [`themes/`](../themes) and are good starting
 points.
 
+## Make one in a minute
+
+```sh
+cosmo-nerd-tui theme new mine            # starts from orbit
+cosmo-nerd-tui theme new mine kosmos     # or from any other theme
+cosmo-nerd-tui --theme mine              # use it
+```
+
+`theme new` writes `themes/mine/theme.toml` with every colour and setting
+of the theme it starts from, each one commented out. Take the `#` off a
+line, change the value and save: a running cosmo-nerd-tui redraws with
+it at once. A file saved half-written keeps the last good look on screen
+and says which line is wrong.
+
+Inside the app, `t` (or `:theme`) opens the theme picker: moving through
+it shows each theme on the spot, Enter or a click keeps it, Esc goes back.
+`:theme new mine` makes a new one from the theme on screen.
+
+| command | |
+|---|---|
+| `theme list` | every theme, built-in and yours |
+| `theme new ID [FROM]` | a theme of yours, starting from FROM (orbit if not given) |
+| `theme copy BUILTIN [ID]` | a built-in theme written out whole, to change anything |
+| `theme check ID` | what in the file does nothing: unknown keys (with what you probably meant), colours that are not colours, missing pictures |
+| `theme path` | where your themes go |
+
+[`examples/themes/sakura`](../examples/themes/sakura) is a theme with a
+picture: copy the folder into your themes folder to try it, and swap its
+`mascot.gif` for your own pixel art.
+
 ## Where your themes go
 
 ```

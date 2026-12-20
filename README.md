@@ -20,7 +20,16 @@ or a pixel map written right in the file. Four themes come built in:
 | `arcade` | arcade | neon cabinet: player cards, a world map, press start |
 | `phosphor` | zen | green screen: one pane, ASCII only |
 
-Making your own is described in [docs/themes.md](docs/themes.md).
+Make your own from any of them and watch it change as you save:
+
+```sh
+cosmo-nerd-tui theme new mine kosmos     # ~/.config/cosmo-nerd-tui/themes/mine/theme.toml
+cosmo-nerd-tui --theme mine
+```
+
+[`examples/themes/sakura`](examples/themes/sakura) has an animated
+pixel-art picture in it. Everything a theme can set is in
+[docs/themes.md](docs/themes.md).
 
 ## Status
 
@@ -32,10 +41,11 @@ with made-up data while the look is being settled:
 cargo run -- --preview orbit      # or cockpit, arcade, zen
 ```
 
-In the preview, `Tab` switches tabs, `t` themes, `l` layouts, `j`/`k`
-sessions. On the diagram, drag boxes with the mouse, scroll to zoom, `a`
-adds a box, `c` then a click connects, `x` deletes, `L` lays it out, `u`
-undoes.
+In the preview, `Tab` or `1`-`4` switches tabs, `t` opens the theme
+picker, `l` changes the layout, `j`/`k` picks a session, `:` opens the
+command line; the mouse works everywhere. On the diagram, drag boxes,
+scroll to zoom, right-click a box for its menu, `a` adds a box, `c` then a
+click connects, `x` deletes, `L` lays it out, `u` undoes.
 
 ## Keys and commands
 
@@ -52,8 +62,22 @@ through. `:` opens a Vim-style command line, with completion:
 | `:standup` | `:status` | what every agent is doing |
 | `:e file[:line]` | `:edit`, `:nvim` | open a file in Neovim |
 | `:radar` | `:conflicts` | where worktrees change the same code |
-| `:theme id`, `:layout name` | | switch the look |
+| `:theme [id]` | `:colorscheme` | the theme picker, or switch to one |
+| `:theme new id [from]` | | a theme of your own, then edit its file |
+| `:layout name` | | orbit, cockpit, arcade, zen |
 | `:q` | `:quit` | leave; agents keep running in Cosmo's background core |
+
+## Mouse
+
+Everything you see can be clicked: tabs, sessions, worktrees, radar lines
+(they open the file in Neovim), diagrams, screens, the key hints at the
+bottom and the answers of a question. What is under the pointer lights up,
+and in terminals that can, the pointer becomes a hand. A right click opens
+a menu (a session: open its code, fire, rehire; a diagram box: connect,
+change type, delete). Double-click a session to show it, a worktree to
+open its code, a screen to open it in the browser. The wheel moves through
+lists and zooms diagrams. In an agent's terminal or in Neovim the mouse
+goes to the program. `mouse = false` in `config.toml` turns it off.
 
 ## Code in Neovim
 

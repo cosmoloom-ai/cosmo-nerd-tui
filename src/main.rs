@@ -4,6 +4,7 @@
 //!
 //! ```text
 //! cosmo-nerd-tui [--preview [LAYOUT]] [--theme ID] [--tab sessions|code|diagrams|screens]
+//! cosmo-nerd-tui theme [list | path | new ID [FROM] | copy BUILTIN [ID] | check ID]
 //! cosmo-nerd-tui --gallery OUT.json [--size 140x42]
 //! ```
 
@@ -19,15 +20,21 @@ mod ui;
 
 use anyhow::{Context, Result, bail};
 use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind};
+use ratatui::crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::crossterm::execute;
 use ratatui::layout::Rect;
-use std::time::{Duration, Instant};
+use std::io::Write;
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime};
 use theme::Theme;
-use ui::model::{Model, Tab};
+use ui::model::{Level, Menu, MenuItem, Model, Run, State, Tab};
+use ui::mouse::Act;
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("theme") {
+        return theme_command(&args[1..]);
+    }
     let opt = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).filter(|v| !v.starts_with("--")).cloned();
     let (config, warning) = config::Config::load();
     if let Some(w) = warning {
@@ -51,7 +58,52 @@ fn main() -> Result<()> {
     {
         bail!("no layout named {l}: {}", theme::LAYOUTS.join(", "));
     }
-    preview(theme, layout, tab, config.fps)
+    preview(theme, layout, tab, config.fps, config.mouse)
+}
+
+/// `cosmo-nerd-tui theme …`: list, make, copy and check themes.
+fn theme_command(args: &[String]) -> Result<()> {
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    let made = |file: PathBuf, id: &str| {
+        println!("made {}", file.display());
+        println!();
+        println!("  try it:  cosmo-nerd-tui --theme {id}");
+        println!("  edit it while that runs: it redraws on every save.");
+        println!("  check:   cosmo-nerd-tui theme check {id}");
+    };
+    match a[..] {
+        [] | ["list"] => {
+            for (id, yours) in theme::available() {
+                match Theme::load(&id) {
+                    Ok(t) => {
+                        let warn = if t.warnings.is_empty() { String::new() } else { format!("  ({} warnings: theme check {id})", t.warnings.len()) };
+                        println!("{id:<14} {:<8} {:<9} {}{warn}", t.layout, if yours { "yours" } else { "built-in" }, t.name);
+                    }
+                    Err(e) => println!("{id:<14} cannot be read: {e:#}"),
+                }
+            }
+            println!("\nyours go in {}", theme::user::pretty(&paths::themes_dir()));
+        }
+        ["path"] => println!("{}", paths::themes_dir().display()),
+        ["new", id] => made(theme::user::scaffold(id, theme::BASE)?, id),
+        ["new", id, from] | ["new", id, "--from" | "from", from] => made(theme::user::scaffold(id, from)?, id),
+        ["copy", id] => made(theme::user::copy_builtin(id, id)?, id),
+        ["copy", id, new] => made(theme::user::copy_builtin(id, new)?, new),
+        ["check", id] => {
+            let t = Theme::load(id)?;
+            let from = t.file.as_ref().map(|f| f.display().to_string()).unwrap_or_else(|| "built-in".into());
+            if t.warnings.is_empty() {
+                println!("{id}: fine ({from})");
+            } else {
+                for w in &t.warnings {
+                    println!("{w}");
+                }
+                bail!("{id}: {} to fix ({from})", if t.warnings.len() == 1 { "1 thing".to_string() } else { format!("{} things", t.warnings.len()) });
+            }
+        }
+        _ => bail!("usage: cosmo-nerd-tui theme [list | path | new ID [FROM] | copy BUILTIN [ID] | check ID]"),
+    }
+    Ok(())
 }
 
 /// Every built-in theme on its own layout, and the base layout in each
@@ -87,6 +139,37 @@ fn gallery(out: &str, cols: u16, rows: u16) -> Result<()> {
     add_with("orbit-layoff".into(), &orbit, "orbit", Tab::Sessions, 6, &|m, t| m.modal = Some(m.layoff_modal(t)))?;
     let arcade = Theme::builtin("arcade")?;
     add_with("arcade-layoff".into(), &arcade, "arcade", Tab::Sessions, 6, &|m, t| m.modal = Some(m.layoff_modal(t)))?;
+    // The mouse: a right click's menu with the pointer on an item, the
+    // theme picker, a hovered key hint.
+    let point_at = |m: &Model, t: &Theme, layout: &str, want: &Act| {
+        let mut buf = Buffer::empty(Rect::new(0, 0, cols, rows));
+        ui::layouts::draw(t, layout, m, buf.area, &mut buf);
+        if let Some((r, _)) = m.hits.all().into_iter().find(|(_, a)| a == want) {
+            m.hits.pointer.set(Some((r.x + r.width / 2, r.y)));
+        }
+    };
+    add_with("orbit-menu".into(), &orbit, "orbit", Tab::Sessions, 1, &|m, t| {
+        m.selected = 2;
+        m.menu = Some(m.session_menu(2, (20, 18)));
+        point_at(m, t, "orbit", &Act::Item(1));
+    })?;
+    add_with("orbit-themes".into(), &orbit, "orbit", Tab::Sessions, 1, &|m, t| {
+        let mut mn = Menu::themes(t);
+        mn.sel = 0;
+        m.menu = Some(mn);
+        point_at(m, t, "orbit", &Act::Item(2));
+    })?;
+    add_with("orbit-hover".into(), &orbit, "orbit", Tab::Sessions, 1, &|m, t| point_at(m, t, "orbit", &Act::Session(1)))?;
+    // Themes of your own (the gallery is made with the examples installed).
+    for (id, yours) in theme::available() {
+        if yours && let Ok(t) = Theme::load(&id) {
+            let layout = t.layout.clone();
+            add_with(format!("{id}-sessions"), &t, &layout, Tab::Sessions, 16, &|_, _| {})?;
+            add_with(format!("{id}-themes"), &t, &layout, Tab::Sessions, 1, &|m, t| {
+                m.menu = Some(Menu::themes(t));
+            })?;
+        }
+    }
     let all = serde_json::json!({ "cols": cols, "rows": rows, "shots": shots });
     let mut chars = std::collections::BTreeSet::new();
     ui::snapshot::chars(&all, &mut chars);
@@ -113,158 +196,609 @@ fn render(t: &Theme, layout: &str, m: &mut Model, cols: u16, rows: u16) -> serde
     ui::snapshot::capture(&buf, t)
 }
 
-/// The templates, live: Tab switches tabs, t themes, l layouts, j/k
-/// sessions; on a diagram the mouse drags boxes, the wheel zooms.
-fn preview(theme_id: String, layout: Option<String>, tab: Tab, fps: u32) -> Result<()> {
-    let themes: Vec<String> = theme::available().into_iter().map(|(id, _)| id).collect();
-    let mut ti = themes.iter().position(|t| *t == theme_id).unwrap_or(0);
-    let mut t = Theme::load(&theme_id)?;
-    let mut layout = layout;
-    let mut m = Model::demo(tab, 0.);
-    let mut fitted = false;
+/// The templates, live, with made-up data. Keys as in the app (without
+/// the prefix), and the mouse: click, double-click, right-click, wheel.
+fn preview(theme_id: String, layout: Option<String>, tab: Tab, fps: u32, mouse: bool) -> Result<()> {
+    let mut d = Demo::new(Theme::load(&theme_id)?, layout, tab);
     let mut terminal = ratatui::init();
-    execute!(std::io::stdout(), EnableMouseCapture)?;
-    let start = Instant::now();
+    if mouse {
+        execute!(std::io::stdout(), EnableMouseCapture)?;
+    }
     let frame = Duration::from_millis(1000 / fps.clamp(1, 60) as u64);
     let result = (|| -> Result<()> {
-        loop {
-            m.secs = start.elapsed().as_secs_f64();
-            let lay = layout.clone().unwrap_or(t.layout.clone());
-            terminal.draw(|f| ui::layouts::draw(&t, &lay, &m, f.area(), f.buffer_mut()))?;
-            if m.tab == Tab::Diagrams && !fitted {
-                let c = m.canvas.get();
-                if let Some(d) = m.doc.as_mut() {
-                    d.fit(c.width, c.height);
+        while !d.quit {
+            d.m.secs = d.start.elapsed().as_secs_f64();
+            let lay = d.layout_name();
+            terminal.draw(|f| ui::layouts::draw(&d.t, &lay, &d.m, f.area(), f.buffer_mut()))?;
+            d.pointer_shape();
+            if d.m.tab == Tab::Diagrams && !d.fitted {
+                let c = d.m.canvas.get();
+                if let Some(doc) = d.m.doc.as_mut() {
+                    doc.fit(c.width, c.height);
                 }
-                fitted = true;
+                d.fitted = true;
                 continue;
             }
+            d.watch();
             if !event::poll(frame)? {
                 continue;
             }
-            let c = m.canvas.get();
             match event::read()? {
-                Event::Key(k) if k.kind != KeyEventKind::Release && m.modal.is_some() => {
-                    if k.code == KeyCode::Char('y') {
-                        // The demo's layoff: everyone running is stopped.
-                        for s in m.sessions.iter_mut().filter(|s| s.state.live()) {
-                            s.state = ui::model::State::Stopped;
-                            s.last = "Laid off".into();
-                        }
-                    }
-                    if matches!(k.code, KeyCode::Char('y') | KeyCode::Char('n') | KeyCode::Esc) {
-                        m.modal = None;
-                    }
+                Event::Key(k) if k.kind != KeyEventKind::Release => d.key(k.code, k.modifiers),
+                Event::Mouse(ev) => d.mouse(ev),
+                _ => {}
+            }
+        }
+        Ok(())
+    })();
+    if d.shape {
+        print!("\x1b]22;default\x1b\\");
+    }
+    _ = execute!(std::io::stdout(), DisableMouseCapture);
+    ratatui::restore();
+    result
+}
+
+/// The preview's state: the made-up model and what the keys and the
+/// mouse do to it. The app does the same through the engine.
+struct Demo {
+    t: Theme,
+    layout: Option<String>,
+    m: Model,
+    fitted: bool,
+    quit: bool,
+    /// A box on the canvas is being dragged.
+    dragging: bool,
+    last_click: Option<(Instant, Act)>,
+    /// The theme's files as last read (live reload).
+    stamp: Vec<(PathBuf, Option<SystemTime>)>,
+    watched: Instant,
+    /// The pointer is a hand (OSC 22).
+    shape: bool,
+    start: Instant,
+}
+
+impl Demo {
+    fn new(t: Theme, layout: Option<String>, tab: Tab) -> Demo {
+        let mut d = Demo {
+            stamp: theme::user::stamp(&t),
+            t,
+            layout,
+            m: Model::demo(tab, 0.),
+            fitted: false,
+            quit: false,
+            dragging: false,
+            last_click: None,
+            watched: Instant::now(),
+            shape: false,
+            start: Instant::now(),
+        };
+        d.warnings();
+        d
+    }
+
+    fn layout_name(&self) -> String {
+        self.layout.clone().unwrap_or(self.t.layout.clone())
+    }
+
+    fn warnings(&mut self) {
+        if let Some(w) = self.t.warnings.first() {
+            let more = if self.t.warnings.len() > 1 { format!(" (+{} more: theme check {})", self.t.warnings.len() - 1, self.t.id) } else { String::new() };
+            self.m.say(Level::Warn, format!("{w}{more}"));
+        }
+    }
+
+    fn set_theme(&mut self, t: Theme) {
+        self.stamp = theme::user::stamp(&t);
+        self.t = t;
+        self.fitted = false;
+    }
+
+    fn use_theme(&mut self, id: &str) -> bool {
+        match Theme::load(id) {
+            Ok(t) => {
+                self.set_theme(t);
+                true
+            }
+            Err(e) => {
+                self.m.say(Level::Err, format!("{id}: {}", reason(&e)));
+                false
+            }
+        }
+    }
+
+    /// Reads the theme again when one of its files changed.
+    fn watch(&mut self) {
+        if self.watched.elapsed() < Duration::from_millis(400) || self.stamp.is_empty() {
+            return;
+        }
+        self.watched = Instant::now();
+        let now = theme::user::stamp(&self.t);
+        if now == self.stamp {
+            return;
+        }
+        self.stamp = now;
+        match Theme::load(&self.t.id) {
+            Ok(t) => {
+                self.set_theme(t);
+                if self.t.warnings.is_empty() {
+                    self.m.say(Level::Ok, format!("{} reloaded", self.t.name));
+                } else {
+                    self.warnings();
                 }
-                Event::Key(k) if k.kind != KeyEventKind::Release && m.cmdline.is_some() => {
-                    let text = m.cmdline.as_mut().expect("open");
-                    match k.code {
-                        KeyCode::Esc => m.cmdline = None,
-                        KeyCode::Backspace if text.is_empty() => m.cmdline = None,
-                        KeyCode::Backspace => _ = text.pop(),
-                        KeyCode::Tab => {
-                            if let Some(first) = core::commands::complete(text).first() {
-                                *text = first.name.to_string();
-                            }
-                        }
-                        KeyCode::Char(c) => text.push(c),
-                        KeyCode::Enter => {
-                            let line = m.cmdline.take().unwrap_or_default();
-                            match core::commands::parse(&line) {
-                                Ok(core::commands::Command::Layoff) => m.modal = Some(m.layoff_modal(&t)),
-                                Ok(core::commands::Command::Quit { .. }) => return Ok(()),
-                                Ok(core::commands::Command::Layout(l)) => {
-                                    layout = Some(l);
-                                    fitted = false;
-                                }
-                                Ok(core::commands::Command::Theme(id)) => {
-                                    if let Ok(nt) = Theme::load(&id) {
-                                        t = nt;
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                Event::Key(k) if k.kind != KeyEventKind::Release && k.code == KeyCode::Char(':') => m.cmdline = Some(String::new()),
-                Event::Key(k) if k.kind != KeyEventKind::Release => {
-                    let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
-                    match k.code {
-                        KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
-                        KeyCode::Char('c') if ctrl => return Ok(()),
-                        KeyCode::Tab => {
-                            let next = match m.tab {
-                                Tab::Sessions => Tab::Code,
-                                Tab::Code => Tab::Diagrams,
-                                Tab::Diagrams => Tab::Screens,
-                                Tab::Screens => Tab::Sessions,
-                            };
-                            m.set_tab(next);
-                        }
-                        KeyCode::Char('t') if m.tab != Tab::Diagrams => {
-                            ti = (ti + 1) % themes.len();
-                            t = Theme::load(&themes[ti])?;
-                        }
-                        KeyCode::Char('l') => {
-                            let cur = layout.clone().unwrap_or(t.layout.clone());
-                            let i = theme::LAYOUTS.iter().position(|l| *l == cur).unwrap_or(0);
-                            layout = Some(theme::LAYOUTS[(i + 1) % theme::LAYOUTS.len()].to_string());
-                            fitted = false;
-                        }
-                        KeyCode::Char('j') | KeyCode::Down if m.tab == Tab::Sessions => m.selected = (m.selected + 1) % m.sessions.len(),
-                        KeyCode::Char('k') | KeyCode::Up if m.tab == Tab::Sessions => m.selected = (m.selected + m.sessions.len() - 1) % m.sessions.len(),
-                        code if m.tab == Tab::Diagrams => {
-                            if let Some(d) = m.doc.as_mut() {
-                                match code {
-                                    KeyCode::Char('u') => _ = d.undo(),
-                                    KeyCode::Char('r') => _ = d.redo(),
-                                    KeyCode::Char('L') => d.arrange(),
-                                    KeyCode::Char('x') | KeyCode::Delete => _ = d.delete_picked(),
-                                    KeyCode::Char('t') => _ = d.cycle_type(),
-                                    KeyCode::Char('f') => d.fit(c.width, c.height),
-                                    KeyCode::Char('a') => {
-                                        let ty = d.node_types()[0];
-                                        d.add_node(ty, "New box", 4, 2);
-                                    }
-                                    KeyCode::Char('c') => {
-                                        if let ui::model::Pick::Node(id) = d.pick.clone() {
-                                            d.linking = Some(id);
-                                        }
-                                    }
-                                    KeyCode::Char('n') => d.cycle_pick(false),
-                                    KeyCode::Char('N') => d.cycle_pick(true),
-                                    KeyCode::Left => _ = d.nudge(-1, 0),
-                                    KeyCode::Right => _ = d.nudge(1, 0),
-                                    KeyCode::Up => _ = d.nudge(0, -1),
-                                    KeyCode::Down => _ = d.nudge(0, 1),
-                                    _ => {}
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                Event::Mouse(ev) if m.tab == Tab::Diagrams => {
-                    let (col, row) = (ev.column as i32 - c.x as i32, ev.row as i32 - c.y as i32);
-                    let inside = col >= 0 && row >= 0 && col < c.width as i32 && row < c.height as i32;
-                    if let Some(d) = m.doc.as_mut() {
-                        match ev.kind {
-                            MouseEventKind::Down(MouseButton::Left) if inside => d.press(col, row),
-                            MouseEventKind::Drag(MouseButton::Left) => _ = d.drag_to(col, row),
-                            MouseEventKind::Up(MouseButton::Left) => d.release(),
-                            MouseEventKind::ScrollUp if inside => d.view.zoom(1.15, col, row),
-                            MouseEventKind::ScrollDown if inside => d.view.zoom(1. / 1.15, col, row),
-                            _ => {}
-                        }
+            }
+            // Half-typed files happen while editing: keep drawing the last good one.
+            Err(e) => self.m.say(Level::Err, format!("{}: {} (still showing the last good one)", self.t.id, reason(&e))),
+        }
+    }
+
+    /// A hand over buttons, in terminals that can (OSC 22; others ignore it).
+    fn pointer_shape(&mut self) {
+        let want = self.m.hits.over_button();
+        if want != self.shape {
+            self.shape = want;
+            print!("\x1b]22;{}\x1b\\", if want { "pointer" } else { "default" });
+            _ = std::io::stdout().flush();
+        }
+    }
+
+    fn next_tab(&mut self, back: bool) {
+        const ORDER: [Tab; 4] = [Tab::Sessions, Tab::Code, Tab::Diagrams, Tab::Screens];
+        let i = ORDER.iter().position(|t| *t == self.m.tab).unwrap_or(0);
+        self.m.set_tab(ORDER[if back { (i + 3) % 4 } else { (i + 1) % 4 }]);
+    }
+
+    fn step_session(&mut self, by: isize) {
+        let n = self.m.sessions.len() as isize;
+        if n > 0 {
+            self.m.selected = (self.m.selected as isize + by).rem_euclid(n) as usize;
+            self.m.sel_worktree = None;
+        }
+    }
+
+    fn key(&mut self, code: KeyCode, mods: KeyModifiers) {
+        if self.m.modal.is_some() {
+            match code {
+                KeyCode::Char('y') => self.layoff(),
+                KeyCode::Char('n') | KeyCode::Esc => self.m.modal = None,
+                _ => {}
+            }
+            return;
+        }
+        if let Some(mn) = &self.m.menu {
+            match code {
+                KeyCode::Esc | KeyCode::Char('q') => self.close_menu(false),
+                KeyCode::Up | KeyCode::Char('k') => self.menu_move(-1),
+                KeyCode::Down | KeyCode::Char('j') => self.menu_move(1),
+                KeyCode::Enter => self.menu_run(mn.sel),
+                KeyCode::Char(c) => {
+                    if let Some(i) = mn.items.iter().position(|it| it.key == Some(c)) {
+                        self.menu_run(i);
                     }
                 }
                 _ => {}
             }
+            return;
         }
-    })();
-    _ = execute!(std::io::stdout(), DisableMouseCapture);
-    ratatui::restore();
-    result
+        if let Some(text) = self.m.cmdline.as_mut() {
+            match code {
+                KeyCode::Esc => self.m.cmdline = None,
+                KeyCode::Backspace if text.is_empty() => self.m.cmdline = None,
+                KeyCode::Backspace => _ = text.pop(),
+                KeyCode::Tab => {
+                    if let Some(first) = core::commands::complete(text).first() {
+                        *text = first.name.to_string();
+                    }
+                }
+                KeyCode::Char(c) => text.push(c),
+                KeyCode::Enter => {
+                    let line = self.m.cmdline.take().unwrap_or_default();
+                    self.command(&line);
+                }
+                _ => {}
+            }
+            return;
+        }
+        let ctrl = mods.contains(KeyModifiers::CONTROL);
+        let tab = self.m.tab;
+        match code {
+            KeyCode::Char('c') if ctrl => self.quit = true,
+            KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
+            KeyCode::Char(':') => self.m.cmdline = Some(String::new()),
+            KeyCode::Char('?') => self.m.menu = Some(Menu::help()),
+            KeyCode::Tab => self.next_tab(false),
+            KeyCode::BackTab => self.next_tab(true),
+            KeyCode::Char(c @ '1'..='4') => self.m.set_tab([Tab::Sessions, Tab::Code, Tab::Diagrams, Tab::Screens][c as usize - '1' as usize]),
+            KeyCode::Char('t') if tab != Tab::Diagrams => self.m.menu = Some(Menu::themes(&self.t)),
+            KeyCode::Char('l') => {
+                let cur = self.layout_name();
+                let i = theme::LAYOUTS.iter().position(|l| *l == cur).unwrap_or(0);
+                self.layout = Some(theme::LAYOUTS[(i + 1) % theme::LAYOUTS.len()].to_string());
+                self.fitted = false;
+            }
+            KeyCode::Char('n') if tab == Tab::Sessions => self.m.cmdline = Some("hire ".into()),
+            KeyCode::Char('e') if tab == Tab::Sessions => self.m.set_tab(Tab::Code),
+            KeyCode::Char('o') if tab == Tab::Code => self.m.cmdline = Some("e ".into()),
+            KeyCode::Char('j') | KeyCode::Down if tab == Tab::Sessions => self.step_session(1),
+            KeyCode::Char('k') | KeyCode::Up if tab == Tab::Sessions => self.step_session(-1),
+            KeyCode::Char('j') | KeyCode::Down if tab == Tab::Screens => self.m.sel_screen = (self.m.sel_screen + 1) % self.m.screens.len().max(1),
+            KeyCode::Char('k') | KeyCode::Up if tab == Tab::Screens => self.m.sel_screen = (self.m.sel_screen + self.m.screens.len().max(1) - 1) % self.m.screens.len().max(1),
+            KeyCode::Enter if tab == Tab::Screens => {
+                if let Some((name, _)) = self.m.screens.get(self.m.sel_screen).cloned() {
+                    self.command(&format!("screen {name}"));
+                }
+            }
+            code if tab == Tab::Diagrams => self.diagram_key(code),
+            _ => {}
+        }
+    }
+
+    fn diagram_key(&mut self, code: KeyCode) {
+        let c = self.m.canvas.get();
+        let Some(d) = self.m.doc.as_mut() else { return };
+        match code {
+            KeyCode::Char('u') => _ = d.undo(),
+            KeyCode::Char('r') => _ = d.redo(),
+            KeyCode::Char('L') => d.arrange(),
+            KeyCode::Char('x') | KeyCode::Delete => _ = d.delete_picked(),
+            KeyCode::Char('t') => _ = d.cycle_type(),
+            KeyCode::Char('f') => d.fit(c.width, c.height),
+            KeyCode::Char('a') => {
+                let ty = d.node_types()[0];
+                d.add_node(ty, "New box", 4, 2);
+            }
+            KeyCode::Char('c') => {
+                if let ui::model::Pick::Node(id) = d.pick.clone() {
+                    d.linking = Some(id);
+                }
+            }
+            KeyCode::Char('n') => d.cycle_pick(false),
+            KeyCode::Char('N') => d.cycle_pick(true),
+            KeyCode::Char('s') => self.m.say(Level::Ok, "saved (the app writes it to the workspace)"),
+            KeyCode::Char('e') => self.m.say(Level::Info, "rename: in the app, type the new name"),
+            KeyCode::Left => _ = d.nudge(-1, 0),
+            KeyCode::Right => _ = d.nudge(1, 0),
+            KeyCode::Up => _ = d.nudge(0, -1),
+            KeyCode::Down => _ = d.nudge(0, 1),
+            _ => {}
+        }
+    }
+
+    /// A clicked key hint: what pressing it does.
+    fn hint(&mut self, k: &str) {
+        match k {
+            "^\\" => self.m.say(Level::Info, "In the app, ctrl+\\ comes first: agents and Neovim get every other key"),
+            "j/k" => self.key(KeyCode::Char('j'), KeyModifiers::NONE),
+            "1-4" => self.next_tab(false),
+            "enter" => self.key(KeyCode::Enter, KeyModifiers::NONE),
+            k if k.chars().count() == 1 => self.key(KeyCode::Char(k.chars().next().unwrap_or(' ')), KeyModifiers::NONE),
+            _ => {}
+        }
+    }
+
+    fn command(&mut self, line: &str) {
+        use core::commands::Command as C;
+        let cmd = match core::commands::parse(line) {
+            Ok(c) => c,
+            Err(e) => return self.m.say(Level::Err, e),
+        };
+        let m = &mut self.m;
+        match cmd {
+            C::Hire { agent, prompt } => {
+                let agent = agent.unwrap_or_else(|| "Claude Code".into());
+                let title = if prompt.is_empty() { "New session".to_string() } else { prompt };
+                let n = m.sessions.len() + 1;
+                m.sessions.push(ui::model::SessionRow { id: format!("r{n}"), title: title.clone(), agent: agent.clone(), state: State::Working, branch: Some(format!("task-{n}")), context: Some(0.02), turns: 0, last: "Starting".into(), unseen: false });
+                m.selected = n - 1;
+                m.sel_worktree = None;
+                m.set_tab(Tab::Sessions);
+                m.say(Level::Ok, format!("hired {agent}: {title}"));
+            }
+            C::Fire => match m.sessions.get_mut(m.selected) {
+                Some(s) if s.state.live() => {
+                    s.state = State::Stopped;
+                    s.last = "Fired".into();
+                    let title = s.title.clone();
+                    m.say(Level::Ok, format!("fired: {title} (the session stays; :rehire)"));
+                }
+                _ => m.say(Level::Warn, "that agent is not running"),
+            },
+            C::Layoff => {
+                if m.sessions.iter().any(|s| s.state.live()) {
+                    m.modal = Some(m.layoff_modal(&self.t));
+                } else {
+                    m.say(Level::Info, "nobody is running");
+                }
+            }
+            C::Rehire => match m.sessions.get_mut(m.selected) {
+                Some(s) if !s.state.live() => {
+                    s.state = State::Working;
+                    s.last = "Back at work".into();
+                    let title = s.title.clone();
+                    m.say(Level::Ok, format!("rehired: {title}"));
+                }
+                _ => m.say(Level::Info, "it is still working"),
+            },
+            C::Standup => m.menu = Some(m.standup(&self.t)),
+            C::Edit { file, line } => {
+                if let Some(f) = file {
+                    m.code_file = f;
+                }
+                if let Some(l) = line {
+                    m.code_cursor = (l as usize, 1);
+                }
+                m.set_tab(Tab::Code);
+            }
+            C::Radar => {
+                let items = m.radar.iter().map(|r| MenuItem { danger: r.conflict, ..MenuItem::new(format!("{} ⇄ {}", r.a, r.b), format!("{}{}", r.file, if r.conflict { " · conflict" } else { "" }), None, Run::Command(format!("edit {}", r.file))) }).collect();
+                m.menu = Some(Menu::new("Radar", items, None));
+            }
+            C::Diagram { .. } => {
+                m.set_tab(Tab::Diagrams);
+                m.say(Level::Info, "a new diagram: the app saves it in the workspace");
+            }
+            C::Screen(name) => m.say(Level::Ok, format!("{name}: the app opens it in your default browser")),
+            C::Theme(None) => m.menu = Some(Menu::themes(&self.t)),
+            C::Theme(Some(id)) => {
+                if self.use_theme(&id) {
+                    let name = self.t.name.clone();
+                    self.m.say(Level::Ok, format!("theme: {name}"));
+                }
+            }
+            C::ThemeNew { id, from } => {
+                let from = from.unwrap_or_else(|| self.t.id.clone());
+                match theme::user::scaffold(&id, &from) {
+                    Ok(file) => {
+                        if self.use_theme(&id) {
+                            self.m.say(Level::Ok, format!("made {}: edit it, it redraws as you save", theme::user::pretty(&file)));
+                        }
+                    }
+                    Err(e) => self.m.say(Level::Err, format!("{e:#}")),
+                }
+            }
+            C::Layout(l) => {
+                self.layout = Some(l);
+                self.fitted = false;
+            }
+            C::Trust => m.say(Level::Ok, "trusted: agents may run here"),
+            C::Help => m.menu = Some(Menu::help()),
+            C::Quit { .. } => self.quit = true,
+        }
+    }
+
+    fn layoff(&mut self) {
+        let mut n = 0;
+        for s in self.m.sessions.iter_mut().filter(|s| s.state.live()) {
+            s.state = State::Stopped;
+            s.last = "Laid off".into();
+            n += 1;
+        }
+        self.m.modal = None;
+        self.m.say(Level::Ok, format!("laid off {n} agents; their sessions stay"));
+    }
+
+    fn menu_move(&mut self, by: isize) {
+        let Some(mn) = self.m.menu.as_mut() else { return };
+        let n = mn.items.len() as isize;
+        if n == 0 {
+            return;
+        }
+        mn.sel = (mn.sel as isize + by).clamp(0, n - 1) as usize;
+        self.menu_preview();
+    }
+
+    /// In the theme picker, the picked theme shows at once.
+    fn menu_preview(&mut self) {
+        let Some(mn) = &self.m.menu else { return };
+        if mn.revert.is_none() {
+            return;
+        }
+        if let Some(Run::Theme(id)) = mn.items.get(mn.sel).map(|i| i.run.clone())
+            && id != self.t.id
+            && let Ok(t) = Theme::load(&id)
+        {
+            self.set_theme(t);
+        }
+    }
+
+    fn close_menu(&mut self, keep: bool) {
+        if let Some(mn) = self.m.menu.take()
+            && !keep
+            && let Some(id) = mn.revert
+            && id != self.t.id
+        {
+            self.use_theme(&id);
+        }
+    }
+
+    fn menu_run(&mut self, i: usize) {
+        let Some(run) = self.m.menu.as_ref().and_then(|mn| mn.items.get(i)).map(|it| it.run.clone()) else { return };
+        self.close_menu(true);
+        match run {
+            Run::Command(c) => self.command(&c),
+            Run::Key(k) => self.key(KeyCode::Char(k), KeyModifiers::NONE),
+            Run::Session(s) => {
+                self.m.selected = s;
+                self.m.sel_worktree = None;
+                self.m.set_tab(Tab::Sessions);
+            }
+            Run::Theme(id) => {
+                if self.use_theme(&id) {
+                    let name = self.t.name.clone();
+                    self.m.say(Level::Ok, format!("theme: {name}"));
+                }
+            }
+            Run::Type(text) => self.m.cmdline = Some(text),
+        }
+    }
+
+    /// The canvas cell under a screen cell.
+    fn canvas_at(&self, x: u16, y: u16) -> (i32, i32) {
+        let c = self.m.canvas.get();
+        (x as i32 - c.x as i32, y as i32 - c.y as i32)
+    }
+
+    fn mouse(&mut self, ev: MouseEvent) {
+        let (x, y) = (ev.column, ev.row);
+        self.m.hits.pointer.set(Some((x, y)));
+        let hit = self.m.hits.at(x, y).map(|(_, a)| a);
+        match ev.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                let Some(act) = hit else { return };
+                let double = matches!(&self.last_click, Some((when, a)) if *a == act && when.elapsed() < Duration::from_millis(400));
+                self.last_click = if double { None } else { Some((Instant::now(), act.clone())) };
+                self.click(act, x, y, double);
+            }
+            MouseEventKind::Down(MouseButton::Right) => {
+                if self.m.modal.is_some() {
+                    return;
+                }
+                self.close_menu(false);
+                self.m.cmdline = None;
+                match hit {
+                    Some(Act::Session(i)) => {
+                        self.m.selected = i;
+                        self.m.menu = Some(self.m.session_menu(i, (x, y)));
+                    }
+                    Some(Act::Screen(i)) => {
+                        self.m.sel_screen = i;
+                        self.m.menu = Some(self.m.screen_menu(i, (x, y)));
+                    }
+                    Some(Act::Canvas) => {
+                        let (col, row) = self.canvas_at(x, y);
+                        if let Some(d) = self.m.doc.as_mut() {
+                            d.press(col, row);
+                            d.release();
+                            if matches!(d.pick, ui::model::Pick::Node(_)) {
+                                self.m.menu = Some(self.m.node_menu((x, y)));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            MouseEventKind::Drag(MouseButton::Left) if self.dragging => {
+                let (col, row) = self.canvas_at(x, y);
+                if let Some(d) = self.m.doc.as_mut() {
+                    d.drag_to(col, row);
+                }
+            }
+            MouseEventKind::Up(MouseButton::Left) if self.dragging => {
+                self.dragging = false;
+                if let Some(d) = self.m.doc.as_mut() {
+                    d.release();
+                }
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                let up = ev.kind == MouseEventKind::ScrollUp;
+                let by = if up { -1 } else { 1 };
+                match hit {
+                    Some(Act::Item(_) | Act::Away) => self.menu_move(by),
+                    Some(Act::Session(_)) if self.m.menu.is_none() => self.step_session(by),
+                    Some(Act::Diagram(_)) => self.m.sel_diagram = (self.m.sel_diagram as isize + by).clamp(0, self.m.diagrams.len() as isize - 1) as usize,
+                    Some(Act::Screen(_)) => self.m.sel_screen = (self.m.sel_screen as isize + by).clamp(0, self.m.screens.len() as isize - 1) as usize,
+                    Some(Act::Canvas) => {
+                        let (col, row) = self.canvas_at(x, y);
+                        if let Some(d) = self.m.doc.as_mut() {
+                            d.view.zoom(if up { 1.15 } else { 1. / 1.15 }, col, row);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn click(&mut self, act: Act, x: u16, y: u16, double: bool) {
+        if self.m.modal.is_some() {
+            match act {
+                Act::Answer(k) if k == "y" => self.layoff(),
+                Act::Answer(_) => self.m.modal = None,
+                _ => {}
+            }
+            return;
+        }
+        if self.m.menu.is_some() {
+            match act {
+                Act::Item(i) => self.menu_run(i),
+                _ => self.close_menu(false),
+            }
+            return;
+        }
+        if self.m.cmdline.is_some() {
+            if let Act::Complete(name) = &act {
+                let needs_more = core::commands::lookup(name).is_some_and(|s| s.usage.starts_with('<'));
+                if needs_more {
+                    self.m.cmdline = Some(format!("{name} "));
+                } else {
+                    self.m.cmdline = None;
+                    self.command(name);
+                }
+                return;
+            }
+            self.m.cmdline = None;
+        }
+        match act {
+            Act::Tab(t) => self.m.set_tab(t),
+            Act::Session(i) => {
+                self.m.selected = i;
+                self.m.sel_worktree = None;
+                if double {
+                    self.m.set_tab(Tab::Sessions);
+                }
+            }
+            Act::Worktree(i) => {
+                self.m.sel_worktree = Some(i);
+                if double {
+                    self.m.set_tab(Tab::Code);
+                }
+            }
+            Act::Radar(i) => {
+                if let Some(r) = self.m.radar.get(i).cloned() {
+                    self.m.sel_worktree = self.m.worktrees.iter().position(|w| w.branch == r.a);
+                    self.m.code_file = r.file.clone();
+                    self.m.set_tab(Tab::Code);
+                    self.m.say(if r.conflict { Level::Err } else { Level::Warn }, format!("{} and {} both change {}", r.a, r.b, r.file));
+                }
+            }
+            Act::Diagram(i) => self.m.sel_diagram = i,
+            Act::Screen(i) => {
+                self.m.sel_screen = i;
+                if double && let Some((name, _)) = self.m.screens.get(i).cloned() {
+                    self.command(&format!("screen {name}"));
+                }
+            }
+            Act::Key(k) => self.hint(&k),
+            Act::Run(c) => self.command(&c),
+            Act::AddNode(ty) => {
+                if let Some(d) = self.m.doc.as_mut() {
+                    d.add_node(&ty, "New box", 4, 2);
+                }
+            }
+            Act::Canvas => {
+                let (col, row) = self.canvas_at(x, y);
+                if let Some(d) = self.m.doc.as_mut() {
+                    d.press(col, row);
+                    self.dragging = true;
+                }
+            }
+            // In the app, the program in the pane gets the click.
+            Act::Pane | Act::Answer(_) | Act::Complete(_) | Act::Item(_) | Act::Away => {}
+        }
+    }
+}
+
+/// Why a theme could not be read, in one line: for a TOML mistake, where
+/// it is and what is wrong.
+fn reason(e: &anyhow::Error) -> String {
+    let root = e.root_cause().to_string();
+    let lines: Vec<&str> = root.lines().map(str::trim_end).filter(|l| !l.is_empty() && !l.starts_with(' ') && !l.contains('|')).collect();
+    match lines.split_first() {
+        Some((first, rest)) if first.starts_with("TOML parse error at ") => {
+            let at = first.trim_start_matches("TOML parse error at ");
+            format!("{at}: {}", rest.first().copied().unwrap_or("cannot be read"))
+        }
+        _ => theme::user::pretty_text(&format!("{e:#}")).lines().next().unwrap_or_default().to_string(),
+    }
 }

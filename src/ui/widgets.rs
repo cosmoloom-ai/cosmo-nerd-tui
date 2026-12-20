@@ -1,6 +1,7 @@
 //! Drawing pieces every layout uses, all in the theme's terms.
 
-use super::model::{Model, SessionRow, State, WorktreeRow};
+use super::model::{Level, Menu, Model, SessionRow, State, WorktreeRow};
+use super::mouse::{Act, Hits};
 use crate::theme::Theme;
 use crate::theme::art::{Anchor, Fit, draw_pixels};
 use crate::theme::font;
@@ -131,6 +132,11 @@ pub fn segments(t: &Theme, parts: &[(String, &str, &str)]) -> Line<'static> {
 }
 
 /// Key hints: `key` in a cap, then what it does.
+/// What clicking each span of [`hints`] does.
+pub fn hint_acts(hints: &[(String, String)]) -> Vec<Option<Act>> {
+    hints.iter().flat_map(|(k, _)| [Some(Act::Key(k.clone())), Some(Act::Key(k.clone()))]).collect()
+}
+
 pub fn hints(t: &Theme, hints: &[(String, String)]) -> Line<'static> {
     let mut v = vec![];
     for (k, what) in hints {
@@ -190,6 +196,7 @@ pub fn terminal(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer, focused: boo
     let inner = block.inner(area);
     block.render(area, buf);
     fill(buf, inner, t, "bg");
+    m.hits.add(inner, Act::Pane);
     let p = Paragraph::new(ansi_lines(t, &m.term)).style(on(t, "fg", "bg"));
     p.render(inner.inner(ratatui::layout::Margin { horizontal: 1, vertical: 0 }), buf);
     // The agent's cursor.
@@ -233,7 +240,7 @@ pub fn centered(text: Line<'static>, area: Rect, buf: &mut Buffer) {
 /// The editor pane: Neovim's screen. Here a made-up one (line numbers, the
 /// cursor line, a status line); the app draws Neovim's own frame.
 pub fn editor(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer, focused: bool, framed: bool) {
-    let branch = m.selected_session().and_then(|s| s.branch.clone()).unwrap_or_else(|| m.branch.clone());
+    let branch = m.sel_worktree.and_then(|i| m.worktrees.get(i)).map(|w| w.branch.clone()).or_else(|| m.selected_session().and_then(|s| s.branch.clone())).unwrap_or_else(|| m.branch.clone());
     let inner = if framed {
         let block = panel(t, &format!("Neovim · {branch} · {}", m.code_file), "neovim", focused);
         let inner = block.inner(area);
@@ -245,6 +252,7 @@ pub fn editor(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer, focused: bool,
     if inner.height < 3 || inner.width < 8 {
         return;
     }
+    m.hits.add(inner, Act::Pane);
     fill(buf, inner, t, "bg");
     let ansi = |i: usize| t.ansi[i].color();
     let rows = inner.height as usize - 2;
@@ -299,7 +307,7 @@ pub fn editor(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer, focused: bool,
 }
 
 /// The command line over the bottom row, with what it could complete to.
-pub fn command_line(t: &Theme, text: &str, area: Rect, buf: &mut Buffer) {
+pub fn command_line(t: &Theme, text: &str, area: Rect, buf: &mut Buffer, hits: &Hits) {
     if area.height < 2 {
         return;
     }
@@ -323,6 +331,9 @@ pub fn command_line(t: &Theme, text: &str, area: Rect, buf: &mut Buffer) {
     let block = Block::default().borders(Borders::ALL).border_set(t.border.set()).border_style(fg(t, "border_focus")).style(on(t, "fg", "raised"));
     let inner = block.inner(r);
     block.render(r, buf);
+    for (i, s) in shown.iter().enumerate().take(inner.height as usize) {
+        hits.add(Rect { y: inner.y + i as u16, height: 1, ..inner }, Act::Complete(s.name.to_string()));
+    }
     let lines: Vec<Line> = shown
         .iter()
         .enumerate()
@@ -341,7 +352,7 @@ pub fn command_line(t: &Theme, text: &str, area: Rect, buf: &mut Buffer) {
 }
 
 /// A question in the middle of the screen.
-pub fn modal(t: &Theme, m: &super::model::Modal, area: Rect, buf: &mut Buffer, secs: f64) {
+pub fn modal(t: &Theme, m: &super::model::Modal, area: Rect, buf: &mut Buffer, secs: f64, hits: &Hits) {
     let w = (m.lines.iter().map(|l| l.width()).max().unwrap_or(20) as u16 + 8).clamp(30, area.width.saturating_sub(4).max(1));
     let h = (m.lines.len() as u16 + 6).min(area.height);
     let r = Rect { x: area.x + area.width.saturating_sub(w) / 2, y: area.y + area.height.saturating_sub(h) / 2, width: w.min(area.width), height: h };
@@ -363,10 +374,97 @@ pub fn modal(t: &Theme, m: &super::model::Modal, area: Rect, buf: &mut Buffer, s
     let mut lines = m.lines.clone();
     lines.push(Line::from(""));
     let mut answers = vec![];
+    let mut acts = vec![];
     for (k, what, danger) in &m.answers {
         answers.push(Span::styled(format!(" {k} "), on(t, "bg", if *danger { "err" } else { "dim" }).add_modifier(Modifier::BOLD)));
-        answers.push(Span::styled(format!(" {what}    "), fg(t, if *danger { "err" } else { "dim" })));
+        answers.push(Span::styled(format!(" {what} "), fg(t, if *danger { "err" } else { "dim" })));
+        answers.push(Span::raw("   "));
+        acts.extend([Some(Act::Answer(k.clone())), Some(Act::Answer(k.clone())), None]);
     }
-    lines.push(Line::from(answers));
+    let answers = Line::from(answers);
+    let y = inner.y + lines.len() as u16;
+    if y < inner.bottom() {
+        hits.spans(Rect { y, height: 1, ..inner }, &answers, &acts);
+    }
+    lines.push(answers);
     Paragraph::new(lines).render(inner, buf);
+}
+
+/// A menu: where it was opened, or in the middle as a picker. Clicking
+/// beside it closes it.
+pub fn menu(t: &Theme, mn: &Menu, area: Rect, buf: &mut Buffer, hits: &Hits) {
+    hits.add(area, Act::Away);
+    let sw = mn.items.iter().map(|i| i.swatch.len()).max().unwrap_or(0) * 2;
+    let label_w = mn.items.iter().map(|i| i.label.width()).max().unwrap_or(0);
+    let detail_w = mn.items.iter().map(|i| i.detail.width()).max().unwrap_or(0);
+    let foot_w = mn.footer.iter().map(|l| l.width()).max().unwrap_or(0);
+    let want_w = (label_w + detail_w + sw + 10).max(foot_w + 4).max(mn.title.width() + 8) as u16;
+    let w = want_w.min(area.width.saturating_sub(2).max(1)).min(100);
+    let foot_h = if mn.footer.is_empty() { 0 } else { mn.footer.len() as u16 + 1 };
+    let h = (mn.items.len() as u16 + 2 + foot_h).min(area.height);
+    let (x, y) = match mn.at {
+        Some((x, y)) => (x.saturating_add(1).min(area.right().saturating_sub(w)), y.min(area.bottom().saturating_sub(h))),
+        None => (area.x + area.width.saturating_sub(w) / 2, area.y + area.height.saturating_sub(h) / 2),
+    };
+    let r = Rect { x, y, width: w, height: h }.intersection(area);
+    if r.width < 6 || r.height < 3 {
+        return;
+    }
+    ratatui::widgets::Clear.render(r, buf);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_set(t.border.set())
+        .border_style(fg(t, "border_focus"))
+        .style(on(t, "fg", "raised"))
+        .title(Line::from(vec![Span::raw(" "), Span::styled(t.title(&mn.title), fg(t, "fg").add_modifier(Modifier::BOLD)), Span::raw(" ")]));
+    let inner = block.inner(r);
+    block.render(r, buf);
+    let rows = inner.height.saturating_sub(foot_h) as usize;
+    // A long list scrolls to keep the selected item in view.
+    let first = mn.sel.saturating_sub(rows.saturating_sub(1));
+    let lw = label_w.min((inner.width as usize).saturating_sub(4));
+    for (row, (i, it)) in mn.items.iter().enumerate().skip(first).take(rows).enumerate() {
+        let y = inner.y + row as u16;
+        let line_area = Rect { y, height: 1, ..inner };
+        let sel = i == mn.sel;
+        let base = if sel { on(t, "fg", "selection") } else { Style::default() };
+        let key = it.key.map(|k| format!(" {k} ")).unwrap_or_else(|| "   ".into());
+        let mut v = vec![
+            Span::styled(key, fg(t, "accent").add_modifier(Modifier::BOLD)),
+            Span::styled(format!("{:<lw$}  ", cut(&it.label, lw)), fg(t, if it.danger { "err" } else { "fg" }).add_modifier(if sel { Modifier::BOLD } else { Modifier::empty() })),
+        ];
+        let used: usize = v.iter().map(|s| s.width()).sum();
+        let room = (inner.width as usize).saturating_sub(used + sw + 1);
+        v.push(Span::styled(format!("{:<room$}", cut(&it.detail, room)), fg(t, "dim")));
+        for c in &it.swatch {
+            v.push(Span::styled("██", Style::default().fg(c.color())));
+        }
+        buf.set_style(line_area, base);
+        Line::from(v).style(base).render(line_area, buf);
+        hits.add(line_area, Act::Item(i));
+    }
+    if foot_h > 0 {
+        let fy = inner.y + rows as u16 + 1;
+        Paragraph::new(mn.footer.clone()).render(Rect { y: fy, height: inner.bottom().saturating_sub(fy), ..inner }.inner(ratatui::layout::Margin { horizontal: 1, vertical: 0 }), buf);
+    }
+}
+
+/// A message in the bottom right corner, for a few seconds.
+pub fn toast(t: &Theme, (level, text): (Level, &str), area: Rect, buf: &mut Buffer) {
+    let (glyph, c) = match level {
+        Level::Info => ("info", "info"),
+        Level::Ok => ("ok", "ok"),
+        Level::Warn => ("warn", "warn"),
+        Level::Err => ("err", "err"),
+    };
+    let max = (area.width as usize).saturating_sub(8);
+    if area.height < 4 || max < 10 {
+        return;
+    }
+    let text = cut(text, max.min(90));
+    let line = Line::from(vec![Span::styled(format!(" {} ", t.glyph(glyph)), on(t, "bg", c).add_modifier(Modifier::BOLD)), Span::styled(format!(" {text} "), on(t, "fg", "raised"))]);
+    let w = line.width() as u16;
+    let r = Rect { x: area.right().saturating_sub(w + 2), y: area.bottom() - 3, width: w, height: 1 };
+    ratatui::widgets::Clear.render(r, buf);
+    line.render(r, buf);
 }

@@ -5,5 +5,6 @@
 pub mod canvas;
 pub mod layouts;
 pub mod model;
+pub mod mouse;
 pub mod snapshot;
 pub mod widgets;

@@ -11,6 +11,7 @@
 
 use super::canvas;
 use super::model::{Level, Model, State, Tab};
+use super::mouse::{self, Act};
 use super::widgets::{self, cut, fg, fill, on, panel, session_lines, state_mark, worktree_line};
 use crate::core::diagram::Pick;
 use crate::theme::{Icons, Theme};
@@ -22,6 +23,7 @@ use ratatui::widgets::{Block, Borders, Paragraph, Widget, Wrap};
 use unicode_width::UnicodeWidthStr;
 
 pub fn draw(t: &Theme, layout: &str, m: &Model, area: Rect, buf: &mut Buffer) {
+    m.hits.clear();
     fill(buf, area, t, "bg");
     match layout {
         "cockpit" => cockpit(t, m, area, buf),
@@ -30,26 +32,49 @@ pub fn draw(t: &Theme, layout: &str, m: &Model, area: Rect, buf: &mut Buffer) {
         _ => orbit(t, m, area, buf),
     }
     if let Some(text) = &m.cmdline {
-        widgets::command_line(t, text, area, buf);
+        widgets::command_line(t, text, area, buf, &m.hits);
+    }
+    if let Some(mn) = &m.menu {
+        widgets::menu(t, mn, area, buf, &m.hits);
     }
     if let Some(q) = &m.modal {
-        widgets::modal(t, q, area, buf, m.secs);
+        widgets::modal(t, q, area, buf, m.secs, &m.hits);
     }
+    if let Some((level, text, until)) = &m.toast
+        && m.secs < *until
+    {
+        widgets::toast(t, (*level, text), area, buf);
+    }
+    mouse::paint_hover(t, &m.hits, buf);
 }
 
 // ---- shared pieces --------------------------------------------------------------
 
 const TABS: [(Tab, &str, &str); 4] = [(Tab::Sessions, "Sessions", "session"), (Tab::Code, "Code", "code"), (Tab::Diagrams, "Diagrams", "diagram"), (Tab::Screens, "Screens", "screen")];
 
-fn tab_spans(t: &Theme, m: &Model, numbered: bool) -> Vec<Span<'static>> {
-    let mut v = vec![];
+/// The tabs, and what clicking each span does.
+fn tab_spans(t: &Theme, m: &Model, numbered: bool) -> (Vec<Span<'static>>, Vec<Option<Act>>) {
+    let (mut v, mut acts) = (vec![], vec![]);
     for (i, (tab, name, icon)) in TABS.iter().enumerate() {
         let active = m.tab == *tab;
         let label = if numbered { format!(" {}:{} ", i + 1, t.title(name)) } else { format!(" {} {} ", t.glyph(icon), t.title(name)) };
         v.push(if active { Span::styled(label, on(t, "bg", "accent").add_modifier(Modifier::BOLD)) } else { Span::styled(label, fg(t, "dim")) });
         v.push(Span::raw(" "));
+        acts.extend([Some(Act::Tab(*tab)), None]);
     }
-    v
+    (v, acts)
+}
+
+/// Tabs drawn right-aligned in `row`, if they fit beside `keep` columns.
+fn tabs_right(t: &Theme, m: &Model, row: Rect, keep: u16, numbered: bool, buf: &mut Buffer) {
+    let (spans, acts) = tab_spans(t, m, numbered);
+    let line = Line::from(spans);
+    let w = line.width() as u16;
+    if row.height > 0 && row.width > w + keep {
+        let r = Rect { x: row.right() - w - 1, width: w, ..row };
+        m.hits.spans(r, &line, &acts);
+        line.render(r, buf);
+    }
 }
 
 /// What the main area shows for the tab.
@@ -70,23 +95,51 @@ fn sessions_panel(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer, focused: b
     let mut lines = vec![];
     for (i, s) in m.sessions.iter().enumerate() {
         lines.extend(session_lines(t, s, inner.width, i == m.selected, m.secs));
+        rows_hit(m, inner, i as u16 * 2, 2, Act::Session(i));
     }
     Paragraph::new(lines).render(inner, buf);
+}
+
+/// Rows `from..from + n` of `area` (as far as they are in it) do `act`.
+fn rows_hit(m: &Model, area: Rect, from: u16, n: u16, act: Act) {
+    let y = area.y.saturating_add(from);
+    if y < area.bottom() {
+        m.hits.add(Rect { y, height: n.min(area.bottom() - y), ..area }, act);
+    }
 }
 
 fn worktrees_panel(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
     let block = panel(t, "Worktrees", "worktree", false);
     let inner = block.inner(area);
     block.render(area, buf);
-    let mut lines: Vec<Line> = m.worktrees.iter().map(|w| worktree_line(t, w)).collect();
+    let mut lines = worktree_lines(t, m, inner);
     if !m.radar.is_empty() {
         lines.push(Line::from(""));
         lines.push(Line::from(vec![Span::styled(format!("{} ", t.glyph("radar")), fg(t, "accent")), Span::styled(t.title("Radar"), fg(t, "dim").add_modifier(Modifier::BOLD))]));
-        for r in &m.radar {
-            lines.extend(radar_lines(t, r, inner.width));
-        }
+        radar_rows(t, m, inner, &mut lines);
     }
     Paragraph::new(lines).render(inner, buf);
+}
+
+/// A line per worktree, each one clickable; the picked one stands out.
+fn worktree_lines(t: &Theme, m: &Model, area: Rect) -> Vec<Line<'static>> {
+    m.worktrees
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            rows_hit(m, area, i as u16, 1, Act::Worktree(i));
+            let l = worktree_line(t, w);
+            if m.sel_worktree == Some(i) { l.style(on(t, "fg", "selection")) } else { l }
+        })
+        .collect()
+}
+
+/// The radar's lines after `lines`, each pair clickable.
+fn radar_rows(t: &Theme, m: &Model, area: Rect, lines: &mut Vec<Line<'static>>) {
+    for (i, r) in m.radar.iter().enumerate() {
+        rows_hit(m, area, lines.len() as u16, 2, Act::Radar(i));
+        lines.extend(radar_lines(t, r, area.width));
+    }
 }
 
 fn radar_lines(t: &Theme, r: &super::model::RadarRow, width: u16) -> Vec<Line<'static>> {
@@ -104,7 +157,8 @@ fn diagrams_panel(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer, focused: b
     block.render(area, buf);
     let mut lines = vec![];
     for (i, (name, tag)) in m.diagrams.iter().enumerate() {
-        let sel = i == 0;
+        let sel = i == m.sel_diagram;
+        rows_hit(m, inner, i as u16, 1, Act::Diagram(i));
         let pad = (inner.width as usize).saturating_sub(name.width() + tag.width() + 4);
         lines.push(
             Line::from(vec![
@@ -117,7 +171,8 @@ fn diagrams_panel(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer, focused: b
         );
     }
     lines.push(Line::from(""));
-    lines.push(Line::from(vec![Span::styled(format!("{} ", t.glyph("plus")), fg(t, "ok")), Span::styled("New diagram", fg(t, "dim")), Span::styled("  n", fg(t, "faint"))]));
+    rows_hit(m, inner, lines.len() as u16, 1, Act::Run("diagram".into()));
+    lines.push(Line::from(vec![Span::styled(format!("{} ", t.glyph("plus")), fg(t, "ok")), Span::styled("New diagram", fg(t, "dim")), Span::styled("  :diagram", fg(t, "faint"))]));
     Paragraph::new(lines).render(inner, buf);
 }
 
@@ -132,6 +187,7 @@ fn diagram_view(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer, focused: boo
     let canvas_area = Rect { x: canvas_area.x.saturating_sub(1), width: canvas_area.width + 1, ..canvas_area };
     canvas::draw(t, doc, canvas_area, buf, m.secs);
     m.canvas.set(canvas_area);
+    m.hits.add(canvas_area, Act::Canvas);
     if side.width == 0 {
         return;
     }
@@ -161,14 +217,17 @@ fn diagram_view(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer, focused: boo
     }
     lines.push(Line::from(""));
     lines.push(Line::styled(t.title("Add"), fg(t, "dim").add_modifier(Modifier::BOLD)));
+    let text_area = side.inner(Margin { horizontal: 1, vertical: 0 });
     for ty in doc.node_types().iter().take(6) {
+        rows_hit(m, text_area, lines.len() as u16, 1, Act::AddNode(ty.to_string()));
         lines.push(Line::from(vec![Span::styled(format!("{} ", t.glyph("plus")), fg(t, "ok")), Span::styled(cosmo_core::diagrams::size::type_name(ty).to_string(), fg(t, "dim"))]));
     }
     lines.push(Line::from(""));
     lines.push(Line::styled(t.title("Mouse"), fg(t, "dim").add_modifier(Modifier::BOLD)));
     lines.push(Line::styled("drag a box to move it", fg(t, "faint")));
+    lines.push(Line::styled("right click: its menu", fg(t, "faint")));
     lines.push(Line::styled("scroll to zoom", fg(t, "faint")));
-    Paragraph::new(lines).render(side.inner(Margin { horizontal: 1, vertical: 0 }), buf);
+    Paragraph::new(lines).render(text_area, buf);
 }
 
 fn screens_view(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer, focused: bool) {
@@ -177,7 +236,15 @@ fn screens_view(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer, focused: boo
     block.render(area, buf);
     let mut lines = vec![Line::styled("Screens open in your browser.", fg(t, "dim")), Line::from("")];
     for (i, (name, title)) in m.screens.iter().enumerate() {
-        let sel = i == 0;
+        let sel = i == m.sel_screen;
+        rows_hit(m, inner, i as u16 + 2, 1, Act::Screen(i));
+        if sel {
+            // The open button, after the name columns.
+            let x = inner.x + 3 + 24 + 12;
+            if x + 10 <= inner.right() {
+                m.hits.add(Rect { x, y: inner.y + i as u16 + 2, width: 10.min(inner.right() - x), height: 1 }, Act::Run(format!("screen {name}")));
+            }
+        }
         lines.push(
             Line::from(vec![
                 Span::styled(format!(" {} ", t.glyph("screen")), fg(t, if sel { "accent" } else { "dim" })),
@@ -196,7 +263,11 @@ fn status_line(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
     fill(buf, area, t, "surface");
     let mut v = vec![Span::styled(format!(" {} ", m.mode), on(t, "bg", "accent").add_modifier(Modifier::BOLD)), Span::raw(" ")];
     v.extend(widgets::hints(t, &m.hints).spans);
-    Line::from(v).render(area, buf);
+    let mut acts = vec![None, None];
+    acts.extend(widgets::hint_acts(&m.hints));
+    let line = Line::from(v);
+    m.hits.spans(area, &line, &acts);
+    line.render(area, buf);
     if let Some(s) = m.selected_session()
         && let Some(ctx) = s.context
         && m.tab == Tab::Sessions
@@ -220,10 +291,13 @@ fn orbit(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
     fill(buf, top, t, "surface");
     let left = widgets::segments(t, &[(format!("{} cosmo", t.glyph("planet")), "bg", "accent"), (format!("{} {}", t.glyph("folder"), m.workspace), "fg", "raised"), (format!("{} {}", t.glyph("branch"), m.branch), "info", "surface")]);
     left.render(top, buf);
-    let tabs = Line::from(tab_spans(t, m, false));
+    let (spans, acts) = tab_spans(t, m, false);
+    let tabs = Line::from(spans);
     let tw = tabs.width() as u16;
     if top.width > tw + 70 {
-        tabs.render(Rect { x: top.x + (top.width - tw) / 2, width: tw, ..top }, buf);
+        let r = Rect { x: top.x + (top.width - tw) / 2, width: tw, ..top };
+        m.hits.spans(r, &tabs, &acts);
+        tabs.render(r, buf);
     }
     let right = Line::from(vec![
         state_mark(t, State::Working, m.secs),
@@ -269,6 +343,7 @@ fn cockpit(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
     let hb = Block::default().borders(Borders::ALL).border_set(t.border.set()).border_style(fg(t, "border")).style(on(t, "fg", "surface"));
     let hi = hb.inner(header);
     hb.render(header, buf);
+    tabs_right(t, m, Rect { height: 1.min(header.height), ..header }, 20, false, buf);
     let [badge, banner, info] = Layout::horizontal([Constraint::Length(12), Constraint::Length(44), Constraint::Min(0)]).areas(hi);
     widgets::art(t, "badge", badge.inner(Margin { horizontal: 1, vertical: 0 }), buf, m.secs);
     widgets::banner(t, &m.workspace, Rect { y: banner.y + 1, height: 3, ..banner }, buf, m.secs);
@@ -306,6 +381,7 @@ fn cockpit(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
             let mut lines = vec![];
             for (i, s) in m.sessions.iter().enumerate() {
                 let sel = i == m.selected;
+                rows_hit(m, inner, i as u16 * 4, 3, Act::Session(i));
                 let st = if sel { on(t, "fg", "selection") } else { Style::default() };
                 lines.push(
                     Line::from(vec![
@@ -337,6 +413,7 @@ fn cockpit(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
         let inner = block.inner(ch);
         block.render(ch, buf);
         fill(buf, inner, t, "bg");
+        m.hits.add(inner, Act::Pane);
         Paragraph::new(widgets::ansi_lines(t, &m.term)).render(inner.inner(Margin { horizontal: 1, vertical: 0 }), buf);
     } else {
         main_view(t, m, ch, buf, true);
@@ -346,12 +423,10 @@ fn cockpit(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
         let block = panel(t, "Telemetry", "radar", false);
         let inner = block.inner(trees);
         block.render(trees, buf);
-        let mut lines: Vec<Line> = m.worktrees.iter().map(|w| worktree_line(t, w)).collect();
+        let mut lines = worktree_lines(t, m, inner);
         lines.push(Line::from(""));
         lines.push(Line::styled(t.title("Alerts"), fg(t, "accent").add_modifier(Modifier::BOLD)));
-        for r in &m.radar {
-            lines.extend(radar_lines(t, r, inner.width));
-        }
+        radar_rows(t, m, inner, &mut lines);
         Paragraph::new(lines).render(inner, buf);
         if art.height > 0 {
             let block = panel(t, "Orbit track", "planet", false);
@@ -383,9 +458,9 @@ fn arcade(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
     let line = Line::from(sc);
     let w = line.width() as u16;
     line.render(Rect { x: head.right().saturating_sub(w + 1), y: head.y + 1, width: w, height: 1 }, buf);
-    let tabs = Line::from(tab_spans(t, m, true));
-    let tw = tabs.width() as u16;
-    tabs.render(Rect { x: head.right().saturating_sub(tw + 1), y: head.y + 2, width: tw, height: 1 }, buf);
+    if head.height > 2 {
+        tabs_right(t, m, Rect { y: head.y + 2, height: 1, ..head }, 0, true, buf);
+    }
 
     // Player select: one card per session.
     if cards.height > 0 {
@@ -397,6 +472,7 @@ fn arcade(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
                 break;
             }
             let r = Rect { x, y: cards.y, width: cw - 1, height: cards.height };
+            m.hits.add(r, Act::Session(i));
             let sel = i == m.selected;
             let blink = ((m.secs * 2.) as u64).is_multiple_of(2);
             let border = if sel && blink { "accent" } else if sel { "accent2" } else { "border" };
@@ -426,6 +502,7 @@ fn arcade(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
         let inner = block.inner(stage);
         block.render(stage, buf);
         fill(buf, inner, t, "bg");
+        m.hits.add(inner, Act::Pane);
         Paragraph::new(widgets::ansi_lines(t, &m.term)).render(inner.inner(Margin { horizontal: 1, vertical: 0 }), buf);
     } else {
         let [list, rest] = Layout::horizontal([Constraint::Length(if m.tab == Tab::Diagrams { 30 } else { 0 }), Constraint::Min(0)]).areas(stage);
@@ -450,6 +527,7 @@ fn arcade(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
             if i > 0 {
                 lines.push(Line::styled("  ┃", fg(t, "faint")));
             }
+            rows_hit(m, inner, lines.len() as u16, 1, Act::Worktree(i));
             let mut l = vec![Span::styled(format!(" {mark} "), fg(t, c).add_modifier(Modifier::BOLD)), Span::styled(t.title(&w.branch), fg(t, "fg"))];
             if w.ahead > 0 {
                 l.push(Span::styled(format!(" +{}", w.ahead), fg(t, "ok")));
@@ -473,7 +551,11 @@ fn arcade(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
         v.push(Span::styled(format!("{} ", k.to_uppercase()), fg(t, "accent2").add_modifier(Modifier::BOLD)));
         v.push(Span::styled(format!("{}   ", what.to_uppercase()), fg(t, "dim")));
     }
-    Line::from(v).render(foot, buf);
+    let mut acts = vec![None, None];
+    acts.extend(widgets::hint_acts(&m.hints));
+    let line = Line::from(v);
+    m.hits.spans(foot, &line, &acts);
+    line.render(foot, buf);
 }
 
 // ---- zen ----------------------------------------------------------------------------
@@ -482,6 +564,7 @@ fn zen(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
     let [top, rule1, body, rule2, status] = Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Min(0), Constraint::Length(1), Constraint::Length(1)]).areas(area);
     // A tab per session, like a terminal multiplexer.
     let mut v = vec![Span::styled(format!("{} :: ", t.title("cosmo")), fg(t, "accent").add_modifier(Modifier::BOLD)), Span::styled(format!("{} [{}]  ", m.workspace, m.branch), fg(t, "dim"))];
+    let mut acts = vec![None, None];
     match m.tab {
         Tab::Sessions => {
             for (i, s) in m.sessions.iter().enumerate() {
@@ -494,23 +577,47 @@ fn zen(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
                 };
                 let label = format!(" {}:{}{flag} ", i + 1, s.branch.clone().unwrap_or_default());
                 v.push(if i == m.selected { Span::styled(label, on(t, "bg", "accent")) } else { Span::styled(label, fg(t, if s.state == State::Waiting { "warn" } else { "dim" })) });
+                acts.push(Some(Act::Session(i)));
             }
         }
-        _ => v.extend(tab_spans(t, m, true)),
+        _ => {
+            let (spans, a) = tab_spans(t, m, true);
+            v.extend(spans);
+            acts.extend(a);
+        }
     }
-    Line::from(v).render(top, buf);
+    let line = Line::from(v);
+    let used = line.width() as u16;
+    m.hits.spans(top, &line, &acts);
+    line.render(top, buf);
     let clock = format!("{} ", m.clock);
     text_at(buf, top, top.right().saturating_sub(clock.width() as u16), &clock, fg(t, "dim"));
+    if m.tab == Tab::Sessions {
+        // The other tabs, small, between the sessions and the clock.
+        let (spans, a) = zen_tabs(t, m);
+        let line = Line::from(spans);
+        let w = line.width() as u16;
+        let x = top.right().saturating_sub(clock.width() as u16 + w + 1);
+        if top.height > 0 && x > top.x + used {
+            let r = Rect { x, width: w, ..top };
+            m.hits.spans(r, &line, &a);
+            line.render(r, buf);
+        }
+    }
     let rule = if t.icons == Icons::Ascii { "-" } else { "─" };
     text_at(buf, rule1, rule1.x, rule.repeat(rule1.width as usize), fg(t, "faint"));
     text_at(buf, rule2, rule2.x, rule.repeat(rule2.width as usize), fg(t, "faint"));
     match m.tab {
-        Tab::Sessions => Paragraph::new(widgets::ansi_lines(t, &m.term)).wrap(Wrap { trim: false }).render(body.inner(Margin { horizontal: 1, vertical: 0 }), buf),
+        Tab::Sessions => {
+            m.hits.add(body, Act::Pane);
+            Paragraph::new(widgets::ansi_lines(t, &m.term)).wrap(Wrap { trim: false }).render(body.inner(Margin { horizontal: 1, vertical: 0 }), buf)
+        }
         Tab::Code => widgets::editor(t, m, body, buf, true, false),
         Tab::Diagrams => {
             if let Some(doc) = &m.doc {
                 canvas::draw(t, doc, body, buf, m.secs);
                 m.canvas.set(body);
+                m.hits.add(body, Act::Canvas);
             }
         }
         Tab::Screens => screens_view(t, m, body, buf, true),
@@ -521,7 +628,11 @@ fn zen(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
         v.push(Span::styled(k.replace("ctrl+", "^"), fg(t, "fg")));
         v.push(Span::styled(format!(" {what}  "), fg(t, "dim")));
     }
-    Line::from(v).render(status, buf);
+    let mut acts = vec![None];
+    acts.extend(widgets::hint_acts(&m.hints));
+    let line = Line::from(v);
+    m.hits.spans(status, &line, &acts);
+    line.render(status, buf);
     let ctx = m.selected_session().and_then(|s| s.context).unwrap_or(0.);
     let (a, b) = t.meter(ctx, 10);
     let right = format!("[{a}{b}] ctx {:.0}%  wt:{} radar:{} ", ctx * 100., m.worktrees.len(), m.radar.len());
@@ -537,6 +648,18 @@ fn zen(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
         }
     }
     let _ = Alignment::Left;
+}
+
+/// Zen's tabs when the top line lists sessions: `[2:code]`-style, short.
+fn zen_tabs(t: &Theme, m: &Model) -> (Vec<Span<'static>>, Vec<Option<Act>>) {
+    let (mut v, mut acts) = (vec![], vec![]);
+    for (i, ((tab, _, _), short)) in TABS.iter().zip(["sess", "code", "diag", "scrn"]).enumerate() {
+        let label = format!("{}:{}", i + 1, t.title(short));
+        v.push(Span::styled(label, if m.tab == *tab { fg(t, "accent").add_modifier(Modifier::BOLD) } else { fg(t, "faint") }));
+        v.push(Span::raw(" "));
+        acts.extend([Some(Act::Tab(*tab)), None]);
+    }
+    (v, acts)
 }
 
 /// Text on `row`'s line from column `x`, when the row is on screen.
@@ -575,5 +698,47 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Every layout gives the mouse the four tabs, every session and the
+    /// key hints, at a normal size, in every tab.
+    #[test]
+    fn every_layout_is_clickable() {
+        let t = Theme::builtin("orbit").unwrap();
+        for layout in crate::theme::LAYOUTS {
+            for tab in [Tab::Sessions, Tab::Code, Tab::Diagrams, Tab::Screens] {
+                let m = Model::demo(tab, 0.);
+                let area = Rect::new(0, 0, 140, 42);
+                let mut buf = Buffer::empty(area);
+                draw(&t, layout, &m, area, &mut buf);
+                let all: Vec<Act> = m.hits.all().into_iter().map(|(_, a)| a).collect();
+                for want in [Tab::Sessions, Tab::Code, Tab::Diagrams, Tab::Screens] {
+                    assert!(all.contains(&Act::Tab(want)), "{layout}/{tab:?}: no {want:?} tab to click");
+                }
+                assert!(all.iter().any(|a| matches!(a, Act::Key(_))), "{layout}/{tab:?}: no key hints to click");
+                if tab == Tab::Sessions {
+                    for i in 0..m.sessions.len() {
+                        assert!(all.contains(&Act::Session(i)), "{layout}: session {i} cannot be clicked");
+                    }
+                }
+                if tab == Tab::Diagrams {
+                    assert!(all.contains(&Act::Canvas), "{layout}: no canvas");
+                }
+            }
+        }
+        // A click lands on what is drawn there: the second session's rows.
+        let m = Model::demo(Tab::Sessions, 0.);
+        let area = Rect::new(0, 0, 140, 42);
+        let mut buf = Buffer::empty(area);
+        draw(&t, "orbit", &m, area, &mut buf);
+        let (r, _) = m.hits.all().into_iter().find(|(_, a)| *a == Act::Session(1)).unwrap();
+        let text: String = (r.x..r.right()).map(|x| buf[(x, r.y)].symbol().to_string()).collect();
+        assert!(text.contains("Dark mode"), "{text}");
+        // Hover lights the row up.
+        m.hits.pointer.set(Some((r.x + 3, r.y)));
+        let before = buf[(r.x + 3, r.y)].bg;
+        let mut buf2 = Buffer::empty(area);
+        draw(&t, "orbit", &m, area, &mut buf2);
+        assert_ne!(buf2[(r.x + 3, r.y)].bg, before);
     }
 }

@@ -1,0 +1,49 @@
+# Sakura: an example of a theme of your own, with a picture.
+#
+# Copy this folder into your themes folder and pick it:
+#
+#   cp -r examples/themes/sakura ~/.config/cosmo-nerd-tui/themes/
+#   cosmo-nerd-tui --theme sakura
+#
+# Then change anything here, or swap mascot.gif for your own pixel art:
+# the running TUI redraws as you save. Everything that is not set here
+# comes from Orbit, the base theme.
+
+[meta]
+name = "Sakura"
+author = "cosmo-nerd-tui example"
+description = "Night-time pink, falling petals and a chibi who blinks."
+
+[palette]
+bg = "#1a1220"
+surface = "#21172a"
+raised = "#2b1f36"
+fg = "#f7e8f0"
+dim = "#b59cb4"
+faint = "#6b5571"
+accent = "#ff8fc4"
+accent2 = "#ffd36e"
+ok = "#8ee0b6"
+warn = "#ffd36e"
+err = "#ff5f7e"
+info = "#a5c8ff"
+border = "#3b2a46"
+selection = "#3e2848"
+# Orbit's planet uses these when it shows; here the chibi does instead.
+accent_shade = "#d65f9c"
+accent_light = "#ffc8e2"
+
+[style]
+layout = "orbit"
+border = "rounded"
+spinner = ["✿", "❀", "✾", "❁"]
+spinner_fps = 4
+
+[glyphs]
+star = "✿"
+heart = "♥"
+
+[art.mascot]
+# 32 × 22 pixels, 8 frames: a GIF made in any pixel editor works.
+image = "mascot.gif"
+fps = 4

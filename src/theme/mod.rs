@@ -8,6 +8,7 @@
 pub mod art;
 pub mod color;
 pub mod font;
+pub mod user;
 
 use crate::paths;
 use anyhow::{Context, Result, anyhow};
@@ -143,6 +144,9 @@ pub struct Theme {
     pub ansi: [Rgb; 16],
     /// Where a user theme's file is (relative art paths start here).
     pub file: Option<PathBuf>,
+    /// Every file it was read from (its own, its parents', its pictures):
+    /// when one changes, the theme is read again.
+    pub sources: Vec<PathBuf>,
     /// What could not be read; the rest of the theme still works.
     pub warnings: Vec<String>,
 }
@@ -384,6 +388,7 @@ fn load(id: &str, seen: &mut Vec<String>) -> Result<Theme> {
         art: HashMap::new(),
         ansi: [Rgb(0, 0, 0); 16],
         file: None,
+        sources: vec![],
         warnings: vec![],
     };
     // Art is read last, with the whole chain's palette: a theme that only
@@ -391,6 +396,12 @@ fn load(id: &str, seen: &mut Vec<String>) -> Result<Theme> {
     let mut arts: HashMap<String, Option<(String, ArtIn, Option<PathBuf>)>> = HashMap::new();
     let mut ansi: HashMap<String, (String, String)> = HashMap::new();
     for (fid, f, file) in &files {
+        if let Some(p) = file {
+            t.sources.push(p.clone());
+            if let Ok(text) = std::fs::read_to_string(p) {
+                t.warnings.extend(user::lint(fid, &text));
+            }
+        }
         apply(&mut t, fid, f, file.as_deref());
         for (k, v) in &f.ansi {
             ansi.insert(k.to_ascii_lowercase(), (fid.clone(), v.clone()));
@@ -404,6 +415,11 @@ fn load(id: &str, seen: &mut Vec<String>) -> Result<Theme> {
     slots.sort_by(|a, b| a.0.cmp(&b.0));
     for (slot, spec) in slots {
         let Some((fid, a, file)) = spec else { continue };
+        if let Some(dir) = file.as_deref().and_then(Path::parent) {
+            for p in a.image.iter().chain(a.text_file.iter()) {
+                t.sources.push(dir.join(p));
+            }
+        }
         match read_art(&t, &a, file.as_deref()) {
             Ok(Some(art)) => {
                 t.art.insert(slot, art);

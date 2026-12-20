@@ -4,6 +4,9 @@
 
 use crate::core::diagram::Doc;
 pub use crate::core::diagram::Pick;
+use super::mouse::Hits;
+use crate::theme::Theme;
+use crate::theme::color::Rgb;
 use cosmo_core::diagrams::Kind;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -118,7 +121,141 @@ pub struct Modal {
     pub answers: Vec<(String, String, bool)>,
 }
 
+/// A list to pick from: a right click's menu, the theme picker, help.
+#[derive(Clone, Debug)]
+pub struct Menu {
+    pub title: String,
+    pub items: Vec<MenuItem>,
+    pub sel: usize,
+    /// Opens where the right click was; None: in the middle.
+    pub at: Option<(u16, u16)>,
+    pub footer: Vec<Line<'static>>,
+    /// A theme picker: the theme in use when it opened (Esc goes back).
+    pub revert: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct MenuItem {
+    pub label: String,
+    pub detail: String,
+    /// Its key while the menu is open.
+    pub key: Option<char>,
+    pub run: Run,
+    /// Colours shown beside it (a theme's palette).
+    pub swatch: Vec<Rgb>,
+    pub danger: bool,
+}
+
+/// What picking a menu item does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Run {
+    Command(String),
+    Key(char),
+    Session(usize),
+    Theme(String),
+    /// Puts the text on the command line to finish.
+    Type(String),
+}
+
+impl MenuItem {
+    pub fn new(label: impl Into<String>, detail: impl Into<String>, key: Option<char>, run: Run) -> MenuItem {
+        MenuItem { label: label.into(), detail: detail.into(), key, run, swatch: vec![], danger: false }
+    }
+}
+
+impl Menu {
+    pub fn new(title: impl Into<String>, items: Vec<MenuItem>, at: Option<(u16, u16)>) -> Menu {
+        Menu { title: title.into(), items, sel: 0, at, footer: vec![], revert: None }
+    }
+
+    /// Every theme, built-in and yours, with its colours; moving through
+    /// it shows each one.
+    pub fn themes(current: &Theme) -> Menu {
+        let mut items = vec![];
+        let mut sel = 0;
+        for (id, yours) in crate::theme::available() {
+            let Ok(th) = Theme::load(&id) else {
+                items.push(MenuItem { danger: true, ..MenuItem::new(id.clone(), "cannot be read: theme check says why", None, Run::Theme(id)) });
+                continue;
+            };
+            if id == current.id {
+                sel = items.len();
+            }
+            let warn = if th.warnings.is_empty() { String::new() } else { format!(" · {} warnings", th.warnings.len()) };
+            let mut it = MenuItem::new(th.name.clone(), format!("{id} · {} · {}{warn}", th.layout, if yours { "yours" } else { "built-in" }), None, Run::Theme(id));
+            it.swatch = ["bg", "surface", "accent", "accent2", "ok", "warn", "err", "info"].iter().map(|c| th.c(c)).collect();
+            items.push(it);
+        }
+        items.push(MenuItem::new("New theme…", "start your own from this one", Some('n'), Run::Type("theme new ".into())));
+        let dim = Style::default().fg(current.c("dim").color());
+        let footer = vec![Line::styled(format!("Yours: {}", crate::theme::user::pretty(&crate::paths::themes_dir())), dim), Line::styled("Save a theme file and it shows here as you edit.", dim)];
+        Menu { sel, footer, revert: Some(current.id.clone()), ..Menu::new("Themes", items, None) }
+    }
+
+    /// Every command; picking one puts it on the command line.
+    pub fn help() -> Menu {
+        let items = crate::core::commands::COMMANDS
+            .iter()
+            .map(|c| {
+                let alias = if c.aliases.is_empty() { String::new() } else { format!(" ({})", c.aliases.join(", ")) };
+                MenuItem::new(format!(":{} {}", c.name, c.usage).trim_end().to_string(), format!("{}{alias}", c.summary), None, Run::Type(format!("{} ", c.name)))
+            })
+            .collect();
+        Menu::new("Commands", items, None)
+    }
+}
+
 impl Model {
+    /// Shows a message for a few seconds.
+    pub fn say(&mut self, level: Level, text: impl Into<String>) {
+        self.toast = Some((level, text.into(), self.secs + 4.));
+    }
+
+    /// A right click on session `i`.
+    pub fn session_menu(&self, i: usize, at: (u16, u16)) -> Menu {
+        let live = self.sessions.get(i).is_some_and(|s| s.state.live());
+        let mut items = vec![MenuItem::new("Open its code", "Neovim in its worktree", Some('e'), Run::Command("edit".into()))];
+        if live {
+            items.push(MenuItem { danger: true, ..MenuItem::new("Fire", "stop this agent; the session stays", Some('f'), Run::Command("fire".into())) });
+        } else {
+            items.push(MenuItem::new("Rehire", "bring it back", Some('r'), Run::Command("rehire".into())));
+        }
+        items.push(MenuItem::new("Standup", "what every agent is doing", Some('s'), Run::Command("standup".into())));
+        Menu::new(self.sessions.get(i).map(|s| s.title.clone()).unwrap_or_default(), items, Some(at))
+    }
+
+    /// A right click on a diagram's box.
+    pub fn node_menu(&self, at: (u16, u16)) -> Menu {
+        let items = vec![
+            MenuItem::new("Connect", "then click the box it points to", Some('c'), Run::Key('c')),
+            MenuItem::new("Change type", "the next type of this diagram", Some('t'), Run::Key('t')),
+            MenuItem::new("Arrange all", "lay every box out again", Some('L'), Run::Key('L')),
+            MenuItem { danger: true, ..MenuItem::new("Delete", "the box and its lines", Some('x'), Run::Key('x')) },
+        ];
+        Menu::new("Box", items, Some(at))
+    }
+
+    /// A right click on a screen.
+    pub fn screen_menu(&self, i: usize, at: (u16, u16)) -> Menu {
+        let name = self.screens.get(i).map(|s| s.0.clone()).unwrap_or_default();
+        Menu::new(name.clone(), vec![MenuItem::new("Open in browser", "your default browser", Some('o'), Run::Command(format!("screen {name}")))], Some(at))
+    }
+
+    /// What every agent is doing; picking one selects it.
+    pub fn standup(&self, t: &Theme) -> Menu {
+        let items = self
+            .sessions
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let mut it = MenuItem::new(format!("{} {}", t.glyph(s.state.look().0), s.title), format!("{} · {} · {}", s.agent, s.state.label(), s.last), None, Run::Session(i));
+                it.danger = s.state == State::Failed;
+                it
+            })
+            .collect();
+        Menu::new("Standup", items, None)
+    }
+
     /// The layoff's question, listing who would be stopped.
     pub fn layoff_modal(&self, t: &crate::theme::Theme) -> Modal {
         let live: Vec<&SessionRow> = self.sessions.iter().filter(|s| s.state.live()).collect();
@@ -175,6 +312,16 @@ pub struct Model {
     pub modal: Option<Modal>,
     /// Where the diagram canvas was last drawn (for the mouse).
     pub canvas: std::cell::Cell<ratatui::layout::Rect>,
+    /// What the mouse can click in the last frame.
+    pub hits: Hits,
+    /// A right click's menu, the theme picker, help.
+    pub menu: Option<Menu>,
+    /// A message for a while: (level, text, until `secs`).
+    pub toast: Option<(Level, String, f64)>,
+    pub sel_diagram: usize,
+    pub sel_screen: usize,
+    /// A worktree picked in the list: the Code tab opens it.
+    pub sel_worktree: Option<usize>,
 }
 
 impl Model {
@@ -262,6 +409,12 @@ impl Model {
             canvas: Default::default(),
             cmdline: None,
             modal: None,
+            hits: Hits::default(),
+            menu: None,
+            toast: None,
+            sel_diagram: 0,
+            sel_screen: 0,
+            sel_worktree: None,
         };
         m.set_tab(tab);
         m
@@ -274,10 +427,10 @@ impl Model {
         // In a terminal (an agent, Neovim) every key is the program's;
         // Cosmo's own come after the prefix key.
         (self.mode, self.hints) = match tab {
-            Tab::Sessions => ("AGENT".into(), h(&[("^\\", "then"), (":", "command"), ("n", "new"), ("j/k", "switch"), ("1-4", "tabs"), ("e", "code"), ("q", "quit")])),
-            Tab::Code => ("NVIM".into(), h(&[("^\\", "then"), (":", "command"), ("o", "open file"), ("w", "worktree"), ("1-4", "tabs"), ("q", "quit")])),
+            Tab::Sessions => ("AGENT".into(), h(&[("^\\", "then"), (":", "command"), ("n", "new"), ("j/k", "switch"), ("1-4", "tabs"), ("e", "code"), ("t", "theme"), ("q", "quit")])),
+            Tab::Code => ("NVIM".into(), h(&[("^\\", "then"), (":", "command"), ("o", "open file"), ("1-4", "tabs"), ("t", "theme"), ("q", "quit")])),
             Tab::Diagrams => ("DIAGRAM".into(), h(&[("a", "add"), ("c", "connect"), ("e", "rename"), ("t", "type"), ("x", "delete"), ("L", "arrange"), ("u", "undo"), ("s", "save"), (":", "command")])),
-            Tab::Screens => ("SCREENS".into(), h(&[("enter", "open in browser"), ("r", "refresh"), ("1-4", "tabs"), (":", "command")])),
+            Tab::Screens => ("SCREENS".into(), h(&[("enter", "open in browser"), ("j/k", "pick"), ("1-4", "tabs"), (":", "command"), ("t", "theme")])),
         };
     }
 }

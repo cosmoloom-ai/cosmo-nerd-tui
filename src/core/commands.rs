@@ -22,7 +22,7 @@ pub const COMMANDS: &[Spec] = &[
     Spec { name: "radar", aliases: &["conflicts"], usage: "", summary: "where worktrees change the same code" },
     Spec { name: "diagram", aliases: &["d"], usage: "[kind] [title]", summary: "a new diagram" },
     Spec { name: "screen", aliases: &["open"], usage: "<name>", summary: "open a screen in the browser" },
-    Spec { name: "theme", aliases: &["colorscheme"], usage: "<id>", summary: "switch theme" },
+    Spec { name: "theme", aliases: &["colorscheme"], usage: "[id | new <id> [from]]", summary: "pick a theme, or start your own" },
     Spec { name: "layout", aliases: &[], usage: "<orbit|cockpit|arcade|zen>", summary: "switch layout" },
     Spec { name: "trust", aliases: &[], usage: "", summary: "let agents run in this folder" },
     Spec { name: "help", aliases: &["h", "?"], usage: "", summary: "keys and commands" },
@@ -40,7 +40,10 @@ pub enum Command {
     Radar,
     Diagram { kind: Option<String>, title: String },
     Screen(String),
-    Theme(String),
+    /// None: the picker.
+    Theme(Option<String>),
+    /// A theme of your own, from another one (else the one in use).
+    ThemeNew { id: String, from: Option<String> },
     Layout(String),
     Trust,
     Help,
@@ -115,7 +118,14 @@ pub fn parse(line: &str) -> Result<Command, String> {
             Command::Diagram { kind, title }
         }
         "screen" => Command::Screen(need("a screen's name")?),
-        "theme" => Command::Theme(need("a theme id")?),
+        "theme" => match rest.split_whitespace().collect::<Vec<_>>()[..] {
+            [] => Command::Theme(None),
+            ["new"] => return Err(":theme new needs a name for it".into()),
+            ["new", id] => Command::ThemeNew { id: id.to_string(), from: None },
+            ["new", id, from] | ["new", id, "from", from] => Command::ThemeNew { id: id.to_string(), from: Some(from.to_string()) },
+            [id] => Command::Theme(Some(id.to_string())),
+            _ => return Err("usage: :theme [id | new <id> [from]]".into()),
+        },
         "layout" => {
             let l = need("a layout")?;
             if !crate::theme::LAYOUTS.contains(&l.as_str()) {
@@ -147,9 +157,13 @@ mod tests {
         assert_eq!(parse(":reopen"), Ok(Command::Rehire));
         assert_eq!(parse(":q!"), Ok(Command::Quit { force: true }));
         assert_eq!(parse(":q"), Ok(Command::Quit { force: false }));
+        assert_eq!(parse(":theme"), Ok(Command::Theme(None)));
+        assert_eq!(parse(":colorscheme kosmos"), Ok(Command::Theme(Some("kosmos".into()))));
+        assert_eq!(parse(":theme new sakura from arcade"), Ok(Command::ThemeNew { id: "sakura".into(), from: Some("arcade".into()) }));
+        assert!(parse(":theme new").is_err());
         assert_eq!(parse(":layout cockpit"), Ok(Command::Layout("cockpit".into())));
         assert!(parse(":layout disco").is_err());
-        assert!(parse(":theme").is_err(), "a theme id is needed");
+        assert!(parse(":theme a b c d").is_err());
         assert_eq!(parse(":layof").unwrap_err(), "no command layof: did you mean :layoff?");
     }
 

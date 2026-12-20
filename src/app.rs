@@ -446,7 +446,7 @@ impl App {
         if self.m.modal.is_some() {
             if km.is("question.yes", code, mods) {
                 self.confirmed();
-            } else if km.is("question.no", code, mods) || (code == KeyCode::Esc && matches!(self.confirm, Some(Confirm::Info))) {
+            } else if km.is("question.no", code, mods) || (matches!(code, KeyCode::Esc | KeyCode::Enter) && matches!(self.confirm, Some(Confirm::Info))) {
                 self.declined();
             }
             return;

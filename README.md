@@ -20,7 +20,9 @@ or a pixel map written right in the file. Four themes come built in:
 | `arcade` | arcade | neon cabinet: player cards, a world map, press start |
 | `phosphor` | zen | green screen: one pane, ASCII only |
 
-Make your own from any of them and watch it change as you save:
+A theme can also move the tab bar (top, bottom, a column on the left or
+right, or hidden), reorder the tabs and rename them. Make your own from
+any of them and watch it change as you save:
 
 ```sh
 cosmo-nerd-tui theme new mine kosmos     # ~/.config/cosmo-nerd-tui/themes/mine/theme.toml

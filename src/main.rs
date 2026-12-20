@@ -160,6 +160,33 @@ fn gallery(out: &str, cols: u16, rows: u16) -> Result<()> {
         point_at(m, t, "orbit", &Act::Item(2));
     })?;
     add_with("orbit-hover".into(), &orbit, "orbit", Tab::Sessions, 1, &|m, t| point_at(m, t, "orbit", &Act::Session(1)))?;
+    // The tabs moved by the theme.
+    let with_tabs = |base: &Theme, f: &dyn Fn(&mut theme::Tabs)| {
+        let mut t = base.clone();
+        f(&mut t.tabs);
+        t
+    };
+    let t = with_tabs(&orbit, &|tb| {
+        tb.position = theme::TabPos::Bottom;
+        tb.look = theme::TabLook::Brackets;
+    });
+    add_with("orbit-tabs-bottom".into(), &t, "orbit", Tab::Code, 1, &|_, _| {})?;
+    let t = with_tabs(&orbit, &|tb| tb.position = theme::TabPos::Left);
+    add_with("orbit-tabs-left".into(), &t, "orbit", Tab::Diagrams, 1, &|_, _| {})?;
+    let t = with_tabs(&arcade, &|tb| {
+        tb.position = theme::TabPos::Top;
+        tb.align = Some(theme::TabAlign::Start);
+        tb.numbers = Some(true);
+        tb.order = ["code", "sessions", "diagrams"].map(String::from).to_vec();
+    });
+    add_with("arcade-tabs-top".into(), &t, "arcade", Tab::Sessions, 1, &|_, _| {})?;
+    let kosmos = Theme::builtin("kosmos")?;
+    let t = with_tabs(&kosmos, &|tb| {
+        tb.position = theme::TabPos::Right;
+        tb.look = theme::TabLook::Underline;
+        tb.labels = [("sessions", "Экипаж"), ("code", "Код"), ("diagrams", "Схемы"), ("screens", "Экраны")].into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+    });
+    add_with("kosmos-tabs-right".into(), &t, "cockpit", Tab::Sessions, 1, &|_, _| {})?;
     // Themes of your own (the gallery is made with the examples installed).
     for (id, yours) in theme::available() {
         if yours && let Ok(t) = Theme::load(&id) {
@@ -342,10 +369,16 @@ impl Demo {
         }
     }
 
+    /// The next tab in the theme's order (a hidden one goes to the first).
     fn next_tab(&mut self, back: bool) {
-        const ORDER: [Tab; 4] = [Tab::Sessions, Tab::Code, Tab::Diagrams, Tab::Screens];
-        let i = ORDER.iter().position(|t| *t == self.m.tab).unwrap_or(0);
-        self.m.set_tab(ORDER[if back { (i + 3) % 4 } else { (i + 1) % 4 }]);
+        let order = ui::layouts::tab_order(&self.t);
+        let n = order.len();
+        let next = match order.iter().position(|t| *t == self.m.tab) {
+            Some(i) if back => order[(i + n - 1) % n],
+            Some(i) => order[(i + 1) % n],
+            None => order[0],
+        };
+        self.m.set_tab(next);
     }
 
     fn step_session(&mut self, by: isize) {
@@ -408,7 +441,11 @@ impl Demo {
             KeyCode::Char('?') => self.m.menu = Some(Menu::help()),
             KeyCode::Tab => self.next_tab(false),
             KeyCode::BackTab => self.next_tab(true),
-            KeyCode::Char(c @ '1'..='4') => self.m.set_tab([Tab::Sessions, Tab::Code, Tab::Diagrams, Tab::Screens][c as usize - '1' as usize]),
+            KeyCode::Char(c @ '1'..='4') => {
+                if let Some(tab) = ui::layouts::tab_order(&self.t).get(c as usize - '1' as usize) {
+                    self.m.set_tab(*tab);
+                }
+            }
             KeyCode::Char('t') if tab != Tab::Diagrams => self.m.menu = Some(Menu::themes(&self.t)),
             KeyCode::Char('l') => {
                 let cur = self.layout_name();

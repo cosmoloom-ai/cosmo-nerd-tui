@@ -117,6 +117,67 @@ impl Border {
     }
 }
 
+/// The tabs (Sessions, Code, Diagrams, Screens) by id, in their usual order.
+pub const TAB_IDS: &[&str] = &["sessions", "code", "diagrams", "screens"];
+
+/// Where the tab bar goes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TabPos {
+    /// Where the layout puts it.
+    #[default]
+    Layout,
+    Top,
+    Bottom,
+    /// A column of tabs, like an activity bar.
+    Left,
+    Right,
+    /// No tab bar; keys and commands still switch tabs.
+    Hidden,
+}
+
+/// Where the tabs sit along their bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabAlign {
+    Start,
+    Center,
+    End,
+}
+
+/// How the tab in use stands out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TabLook {
+    /// Filled with the accent colour.
+    #[default]
+    Block,
+    /// Accent text, underlined (a bar beside it in a column).
+    Underline,
+    /// `[Code]`.
+    Brackets,
+}
+
+/// The `[tabs]` of a theme.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tabs {
+    pub position: TabPos,
+    /// None: centred on a row, from the top in a column.
+    pub align: Option<TabAlign>,
+    pub look: TabLook,
+    /// None: as the layout likes.
+    pub icons: Option<bool>,
+    pub numbers: Option<bool>,
+    /// Tab ids in the order they show; 1–4 and Tab follow it. A tab left
+    /// out is not on the bar (commands still open it).
+    pub order: Vec<String>,
+    /// Other names for tabs, by id.
+    pub labels: HashMap<String, String>,
+}
+
+impl Default for Tabs {
+    fn default() -> Self {
+        Tabs { position: TabPos::Layout, align: None, look: TabLook::Block, icons: None, numbers: None, order: TAB_IDS.iter().map(|s| s.to_string()).collect(), labels: HashMap::new() }
+    }
+}
+
 /// A resolved theme, ready to draw with.
 #[derive(Clone, Debug)]
 pub struct Theme {
@@ -134,6 +195,8 @@ pub struct Theme {
     /// Filled and empty part of meters.
     pub bar: (String, String),
     pub upper_titles: bool,
+    /// Where the tabs go and how they look.
+    pub tabs: Tabs,
     /// Text drawn with the block font in the banner slot when the theme
     /// has no banner art.
     pub banner: Option<String>,
@@ -254,6 +317,19 @@ struct ThemeFile {
     glyphs: HashMap<String, String>,
     art: HashMap<String, ArtIn>,
     ansi: HashMap<String, String>,
+    tabs: TabsIn,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+struct TabsIn {
+    position: Option<String>,
+    align: Option<String>,
+    style: Option<String>,
+    icons: Option<bool>,
+    numbers: Option<bool>,
+    order: Option<Vec<String>>,
+    labels: HashMap<String, String>,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -384,6 +460,7 @@ fn load(id: &str, seen: &mut Vec<String>) -> Result<Theme> {
         spinner_fps: 8.,
         bar: ("█".into(), "░".into()),
         upper_titles: false,
+        tabs: Tabs::default(),
         banner: None,
         art: HashMap::new(),
         ansi: [Rgb(0, 0, 0); 16],
@@ -551,11 +628,73 @@ fn apply(t: &mut Theme, id: &str, f: &ThemeFile, file: Option<&Path>) {
     if let Some(c) = &s.titles {
         t.upper_titles = c.eq_ignore_ascii_case("upper");
     }
+    apply_tabs(&mut t.tabs, id, &f.tabs, &mut t.warnings);
     if let Some(b) = &s.banner {
         t.banner = (!b.trim().is_empty()).then(|| b.clone());
     }
     for (k, v) in &f.glyphs {
         t.glyphs.insert(k.to_ascii_lowercase(), v.clone());
+    }
+}
+
+fn apply_tabs(tabs: &mut Tabs, id: &str, f: &TabsIn, warnings: &mut Vec<String>) {
+    let mut warn = |w: String| warnings.push(format!("{id}: tabs.{w}"));
+    if let Some(p) = &f.position {
+        match p.trim().to_ascii_lowercase().as_str() {
+            "layout" | "auto" | "default" => tabs.position = TabPos::Layout,
+            "top" => tabs.position = TabPos::Top,
+            "bottom" => tabs.position = TabPos::Bottom,
+            "left" => tabs.position = TabPos::Left,
+            "right" => tabs.position = TabPos::Right,
+            "hidden" | "none" | "off" => tabs.position = TabPos::Hidden,
+            _ => warn(format!("position \"{p}\" is not one of layout, top, bottom, left, right, hidden")),
+        }
+    }
+    if let Some(a) = &f.align {
+        match a.trim().to_ascii_lowercase().as_str() {
+            "start" | "left" | "top" => tabs.align = Some(TabAlign::Start),
+            "center" | "centre" | "middle" => tabs.align = Some(TabAlign::Center),
+            "end" | "right" | "bottom" => tabs.align = Some(TabAlign::End),
+            _ => warn(format!("align \"{a}\" is not one of start, center, end")),
+        }
+    }
+    if let Some(s) = &f.style {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "block" => tabs.look = TabLook::Block,
+            "underline" => tabs.look = TabLook::Underline,
+            "brackets" => tabs.look = TabLook::Brackets,
+            _ => warn(format!("style \"{s}\" is not one of block, underline, brackets")),
+        }
+    }
+    if f.icons.is_some() {
+        tabs.icons = f.icons;
+    }
+    if f.numbers.is_some() {
+        tabs.numbers = f.numbers;
+    }
+    if let Some(order) = &f.order {
+        let mut v: Vec<String> = vec![];
+        for o in order {
+            let o = o.trim().to_ascii_lowercase();
+            if !TAB_IDS.contains(&o.as_str()) {
+                warn(format!("order: \"{o}\" is not a tab ({})", TAB_IDS.join(", ")));
+            } else if !v.contains(&o) {
+                v.push(o);
+            }
+        }
+        if v.is_empty() {
+            warn("order names no tab; all four stay".into());
+        } else {
+            tabs.order = v;
+        }
+    }
+    for (k, v) in &f.labels {
+        let k = k.trim().to_ascii_lowercase();
+        if TAB_IDS.contains(&k.as_str()) {
+            tabs.labels.insert(k, v.clone());
+        } else {
+            warn(format!("labels.{k} is not a tab ({})", TAB_IDS.join(", ")));
+        }
     }
 }
 
@@ -841,5 +980,36 @@ legend = { h = "hair", s = "skin" }
         let Some(Art::Pixels(s)) = t.art("mascot") else { panic!("mascot") };
         assert_eq!(s.frames[0].get(1, 0), Some(Rgb(0, 255, 0)));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tabs_settings_parse_and_name_mistakes() {
+        let mut tabs = Tabs::default();
+        let mut w = vec![];
+        let f: ThemeFile = toml::from_str(
+            r#"
+[tabs]
+position = "left"
+align = "end"
+style = "underline"
+numbers = true
+order = ["code", "Sessions", "code", "nope"]
+labels = { sessions = "Crew", sidebar = "x" }
+"#,
+        )
+        .unwrap();
+        apply_tabs(&mut tabs, "t", &f.tabs, &mut w);
+        assert_eq!(tabs.position, TabPos::Left);
+        assert_eq!(tabs.align, Some(TabAlign::End));
+        assert_eq!(tabs.look, TabLook::Underline);
+        assert_eq!(tabs.numbers, Some(true));
+        assert_eq!(tabs.order, vec!["code".to_string(), "sessions".to_string()], "deduplicated, unknown dropped, case ignored");
+        assert_eq!(tabs.labels.get("sessions").map(String::as_str), Some("Crew"));
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert!(w.iter().any(|w| w.contains("nope")) && w.iter().any(|w| w.contains("sidebar")));
+        let bad: ThemeFile = toml::from_str("[tabs]\nposition = \"diagonal\"\nstyle = \"wavy\"\n").unwrap();
+        apply_tabs(&mut tabs, "t", &bad.tabs, &mut w);
+        assert_eq!(tabs.position, TabPos::Left, "a bad value keeps what was there");
+        assert_eq!(w.len(), 4);
     }
 }

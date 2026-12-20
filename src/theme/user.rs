@@ -13,7 +13,8 @@ use unicode_width::UnicodeWidthStr;
 /// The art slots the layouts draw.
 pub const SLOTS: &[&str] = &["mascot", "banner", "badge", "splash"];
 
-const TOP: &[&str] = &["meta", "palette", "style", "glyphs", "art", "ansi"];
+const TOP: &[&str] = &["meta", "palette", "style", "glyphs", "art", "ansi", "tabs"];
+const TABS: &[&str] = &["position", "align", "style", "icons", "numbers", "order", "labels"];
 const META: &[&str] = &["name", "author", "description", "inherits"];
 const STYLE: &[&str] = &["layout", "border", "icons", "spinner", "spinner_fps", "bar", "titles", "banner"];
 const ART: &[&str] = &["pixels", "frames", "legend", "image", "text", "text_file", "color", "fps", "fit", "anchor", "enabled"];
@@ -76,6 +77,21 @@ pub fn scaffold(id: &str, from: &str) -> Result<PathBuf> {
         let line = format!("# {k} = {v}");
         push(&mut s, &format!("{line}{}# {note}", pad(line.width(), 34)));
     }
+    push(&mut s, "");
+    push(&mut s, "[tabs]");
+    push(&mut s, "# Where the tabs (Sessions, Code, Diagrams, Screens) go and how they look.");
+    for (k, v, note) in [
+        ("position", "\"layout\"", "layout (where the layout puts them), top, bottom, left, right, hidden"),
+        ("align", "\"center\"", "start, center, end: where on their bar"),
+        ("style", "\"block\"", "block, underline, brackets: how the open one stands out"),
+        ("icons", "true", "an icon before each name"),
+        ("numbers", "false", "1: 2: … (the keys that open them)"),
+        ("order", "[\"sessions\", \"code\", \"diagrams\", \"screens\"]", "leave one out to hide it"),
+    ] {
+        let line = format!("# {k} = {v}");
+        push(&mut s, &format!("{line}{}# {note}", pad(line.width(), 34)));
+    }
+    push(&mut s, "# labels = { sessions = \"Crew\", code = \"Source\" }   # other names");
     push(&mut s, "");
     push(&mut s, "[glyphs]");
     push(&mut s, "# Any icon, by name (all the names: docs/themes.md):");
@@ -150,6 +166,7 @@ pub fn lint(id: &str, text: &str) -> Vec<String> {
         match k.as_str() {
             "meta" => table.keys().for_each(|k| check("meta.", k, META)),
             "style" => table.keys().for_each(|k| check("style.", k, STYLE)),
+            "tabs" => table.keys().for_each(|k| check("tabs.", k, TABS)),
             "glyphs" => table.keys().for_each(|k| check("glyphs.", &k.to_ascii_lowercase(), GLYPHS)),
             "art" => {
                 for (slot, a) in table {

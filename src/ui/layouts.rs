@@ -14,7 +14,7 @@ use super::model::{Level, Model, State, Tab};
 use super::mouse::{self, Act};
 use super::widgets::{self, cut, fg, fill, on, panel, session_lines, state_mark, worktree_line};
 use crate::core::diagram::Pick;
-use crate::theme::{Icons, Theme};
+use crate::theme::{Icons, TabAlign, TabLook, TabPos, Theme};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Constraint, Layout, Margin, Rect};
 use ratatui::style::{Modifier, Style};
@@ -25,12 +25,21 @@ use unicode_width::UnicodeWidthStr;
 pub fn draw(t: &Theme, layout: &str, m: &Model, area: Rect, buf: &mut Buffer) {
     m.hits.clear();
     fill(buf, area, t, "bg");
+    // A theme can take the tabs out of the layout and put them on a bar of
+    // their own; the layout then gets the rest.
+    let (area_for_layout, bar) = tab_bar_area(t, area);
+    let full = area;
+    let area = area_for_layout;
     match layout {
         "cockpit" => cockpit(t, m, area, buf),
         "arcade" => arcade(t, m, area, buf),
         "zen" => zen(t, m, area, buf),
         _ => orbit(t, m, area, buf),
     }
+    if let Some(bar) = bar {
+        tab_bar(t, m, bar, buf);
+    }
+    let area = full;
     if let Some(text) = &m.cmdline {
         widgets::command_line(t, text, area, buf, &m.hits);
     }
@@ -50,23 +59,161 @@ pub fn draw(t: &Theme, layout: &str, m: &Model, area: Rect, buf: &mut Buffer) {
 
 // ---- shared pieces --------------------------------------------------------------
 
-const TABS: [(Tab, &str, &str); 4] = [(Tab::Sessions, "Sessions", "session"), (Tab::Code, "Code", "code"), (Tab::Diagrams, "Diagrams", "diagram"), (Tab::Screens, "Screens", "screen")];
+const TABS: [(Tab, &str, &str, &str); 4] = [
+    (Tab::Sessions, "sessions", "Sessions", "session"),
+    (Tab::Code, "code", "Code", "code"),
+    (Tab::Diagrams, "diagrams", "Diagrams", "diagram"),
+    (Tab::Screens, "screens", "Screens", "screen"),
+];
+
+/// The tabs in the theme's order: the tab, its name, its icon.
+fn tabs_of(t: &Theme) -> Vec<(Tab, String, &'static str)> {
+    t.tabs
+        .order
+        .iter()
+        .filter_map(|id| TABS.iter().find(|(_, i, _, _)| i == id))
+        .map(|(tab, id, name, icon)| (*tab, t.tabs.labels.get(*id).cloned().unwrap_or_else(|| name.to_string()), *icon))
+        .collect()
+}
+
+/// The tabs in the order the theme shows them: `1`–`4` and Tab follow it.
+pub fn tab_order(t: &Theme) -> Vec<Tab> {
+    tabs_of(t).into_iter().map(|(tab, _, _)| tab).collect()
+}
+
+/// One tab's text: number, icon, name, as the theme and layout want.
+fn tab_label(t: &Theme, i: usize, name: &str, icon: &str, numbered: bool) -> String {
+    let num = if t.tabs.numbers.unwrap_or(numbered) { format!("{}:", i + 1) } else { String::new() };
+    let icon = if t.tabs.icons.unwrap_or(!numbered) { format!("{} ", t.glyph(icon)) } else { String::new() };
+    format!("{num}{icon}{}", t.title(name))
+}
+
+/// The open tab's style, and the others'.
+fn tab_styles(t: &Theme) -> (Style, Style) {
+    match t.tabs.look {
+        TabLook::Block => (on(t, "bg", "accent").add_modifier(Modifier::BOLD), fg(t, "dim")),
+        TabLook::Underline => (fg(t, "accent").add_modifier(Modifier::BOLD | Modifier::UNDERLINED), fg(t, "dim")),
+        TabLook::Brackets => (fg(t, "accent").add_modifier(Modifier::BOLD), fg(t, "dim")),
+    }
+}
 
 /// The tabs, and what clicking each span does.
 fn tab_spans(t: &Theme, m: &Model, numbered: bool) -> (Vec<Span<'static>>, Vec<Option<Act>>) {
     let (mut v, mut acts) = (vec![], vec![]);
-    for (i, (tab, name, icon)) in TABS.iter().enumerate() {
-        let active = m.tab == *tab;
-        let label = if numbered { format!(" {}:{} ", i + 1, t.title(name)) } else { format!(" {} {} ", t.glyph(icon), t.title(name)) };
-        v.push(if active { Span::styled(label, on(t, "bg", "accent").add_modifier(Modifier::BOLD)) } else { Span::styled(label, fg(t, "dim")) });
+    let (open, rest) = tab_styles(t);
+    for (i, (tab, name, icon)) in tabs_of(t).into_iter().enumerate() {
+        let active = m.tab == tab;
+        let text = tab_label(t, i, &name, icon, numbered);
+        let label = match (t.tabs.look, active) {
+            (TabLook::Brackets, true) => format!("[{text}]"),
+            _ => format!(" {text} "),
+        };
+        v.push(Span::styled(label, if active { open } else { rest }));
         v.push(Span::raw(" "));
-        acts.extend([Some(Act::Tab(*tab)), None]);
+        acts.extend([Some(Act::Tab(tab)), None]);
     }
     (v, acts)
 }
 
+/// The layout draws its own tabs (the theme did not move them).
+fn layout_tabs(t: &Theme) -> bool {
+    t.tabs.position == TabPos::Layout
+}
+
+/// The column width of a tab bar at the side.
+fn side_bar_width(t: &Theme) -> u16 {
+    let widest = tabs_of(t).iter().enumerate().map(|(i, (_, name, icon))| tab_label(t, i, name, icon, false).width()).max().unwrap_or(4);
+    (widest as u16 + 4).clamp(5, 24)
+}
+
+/// Where the theme's own tab bar goes, and what is left for the layout.
+fn tab_bar_area(t: &Theme, area: Rect) -> (Rect, Option<Rect>) {
+    match t.tabs.position {
+        TabPos::Top if area.height >= 6 => (Rect { y: area.y + 1, height: area.height - 1, ..area }, Some(Rect { height: 1, ..area })),
+        TabPos::Bottom if area.height >= 6 => (Rect { height: area.height - 1, ..area }, Some(Rect { y: area.bottom() - 1, height: 1, ..area })),
+        TabPos::Left | TabPos::Right => {
+            let w = side_bar_width(t);
+            if area.width < w + 30 || area.height < 6 {
+                return (area, None);
+            }
+            let bar = Rect { x: if t.tabs.position == TabPos::Left { area.x } else { area.right() - w }, width: w, ..area };
+            let rest = Rect { x: if t.tabs.position == TabPos::Left { area.x + w } else { area.x }, width: area.width - w, ..area };
+            (rest, Some(bar))
+        }
+        _ => (area, None),
+    }
+}
+
+/// The theme's tab bar: a row (top, bottom) or a column (left, right).
+fn tab_bar(t: &Theme, m: &Model, bar: Rect, buf: &mut Buffer) {
+    fill(buf, bar, t, "surface");
+    let align = t.tabs.align;
+    if bar.height == 1 {
+        let (spans, acts) = tab_spans(t, m, false);
+        let line = Line::from(spans);
+        let w = (line.width() as u16).min(bar.width);
+        let x = match align.unwrap_or(TabAlign::Center) {
+            TabAlign::Start => bar.x + 1,
+            TabAlign::Center => bar.x + (bar.width - w) / 2,
+            TabAlign::End => bar.right().saturating_sub(w + 1),
+        };
+        let r = Rect { x, width: w, ..bar }.intersection(bar);
+        m.hits.spans(r, &line, &acts);
+        line.render(r, buf);
+        return;
+    }
+    // A column: a tab every other row, a rule on the side facing the layout.
+    let left = t.tabs.position == TabPos::Left;
+    let rule_x = if left { bar.right() - 1 } else { bar.x };
+    for y in bar.top()..bar.bottom() {
+        if let Some(c) = buf.cell_mut((rule_x, y)) {
+            c.set_symbol(if t.icons == Icons::Ascii { "|" } else { "│" }).set_fg(t.c("border").color());
+        }
+    }
+    let inner = Rect { x: if left { bar.x } else { bar.x + 1 }, width: bar.width - 1, ..bar };
+    let tabs = tabs_of(t);
+    let step: u16 = if inner.height > tabs.len() as u16 * 2 { 2 } else { 1 };
+    let used = tabs.len() as u16 * step;
+    let top = match align.unwrap_or(TabAlign::Start) {
+        TabAlign::Start => inner.y + 1,
+        TabAlign::Center => inner.y + inner.height.saturating_sub(used) / 2,
+        TabAlign::End => inner.bottom().saturating_sub(used),
+    };
+    let (open, rest) = tab_styles(t);
+    for (i, (tab, name, icon)) in tabs.iter().enumerate() {
+        let y = top + i as u16 * step;
+        if y >= inner.bottom() {
+            break;
+        }
+        let row = Rect { y, height: 1, ..inner };
+        let active = m.tab == *tab;
+        let text = tab_label(t, i, name, icon, false);
+        let w = row.width as usize;
+        let label = match (t.tabs.look, active) {
+            (TabLook::Brackets, true) => cut(&format!("[{text}]"), w),
+            _ => cut(&format!(" {text}"), w),
+        };
+        if active && t.tabs.look == TabLook::Block {
+            buf.set_style(row, open);
+        }
+        let style = if active { if t.tabs.look == TabLook::Underline { open.remove_modifier(Modifier::UNDERLINED) } else { open } } else { rest };
+        buf.set_stringn(row.x, y, format!("{label:<w$}"), w, style);
+        if active && t.tabs.look == TabLook::Underline {
+            // A bar on the outer edge marks the open tab in a column.
+            let x = if left { row.x } else { row.right() - 1 };
+            if let Some(c) = buf.cell_mut((x, y)) {
+                c.set_symbol(if t.icons == Icons::Ascii { "|" } else { "▌" }).set_fg(t.c("accent").color());
+            }
+        }
+        m.hits.add(row, Act::Tab(*tab));
+    }
+}
+
 /// Tabs drawn right-aligned in `row`, if they fit beside `keep` columns.
 fn tabs_right(t: &Theme, m: &Model, row: Rect, keep: u16, numbered: bool, buf: &mut Buffer) {
+    if !layout_tabs(t) {
+        return;
+    }
     let (spans, acts) = tab_spans(t, m, numbered);
     let line = Line::from(spans);
     let w = line.width() as u16;
@@ -294,7 +441,7 @@ fn orbit(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
     let (spans, acts) = tab_spans(t, m, false);
     let tabs = Line::from(spans);
     let tw = tabs.width() as u16;
-    if top.width > tw + 70 {
+    if top.width > tw + 70 && layout_tabs(t) {
         let r = Rect { x: top.x + (top.width - tw) / 2, width: tw, ..top };
         m.hits.spans(r, &tabs, &acts);
         tabs.render(r, buf);
@@ -580,11 +727,12 @@ fn zen(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
                 acts.push(Some(Act::Session(i)));
             }
         }
-        _ => {
+        _ if layout_tabs(t) => {
             let (spans, a) = tab_spans(t, m, true);
             v.extend(spans);
             acts.extend(a);
         }
+        _ => {}
     }
     let line = Line::from(v);
     let used = line.width() as u16;
@@ -592,7 +740,7 @@ fn zen(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
     line.render(top, buf);
     let clock = format!("{} ", m.clock);
     text_at(buf, top, top.right().saturating_sub(clock.width() as u16), &clock, fg(t, "dim"));
-    if m.tab == Tab::Sessions {
+    if m.tab == Tab::Sessions && layout_tabs(t) {
         // The other tabs, small, between the sessions and the clock.
         let (spans, a) = zen_tabs(t, m);
         let line = Line::from(spans);
@@ -653,11 +801,19 @@ fn zen(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
 /// Zen's tabs when the top line lists sessions: `[2:code]`-style, short.
 fn zen_tabs(t: &Theme, m: &Model) -> (Vec<Span<'static>>, Vec<Option<Act>>) {
     let (mut v, mut acts) = (vec![], vec![]);
-    for (i, ((tab, _, _), short)) in TABS.iter().zip(["sess", "code", "diag", "scrn"]).enumerate() {
-        let label = format!("{}:{}", i + 1, t.title(short));
-        v.push(Span::styled(label, if m.tab == *tab { fg(t, "accent").add_modifier(Modifier::BOLD) } else { fg(t, "faint") }));
+    for (i, (tab, name, _)) in tabs_of(t).into_iter().enumerate() {
+        let id = TABS.iter().find(|x| x.0 == tab).map(|x| x.1).unwrap_or("");
+        // Short: the usual ones have fixed short names; a theme's own names are cut.
+        let short = match (t.tabs.labels.contains_key(id), id) {
+            (false, "sessions") => "sess".to_string(),
+            (false, "diagrams") => "diag".to_string(),
+            (false, "screens") => "scrn".to_string(),
+            _ => name.to_lowercase().chars().take(4).collect(),
+        };
+        let label = format!("{}:{}", i + 1, t.title(&short));
+        v.push(Span::styled(label, if m.tab == tab { fg(t, "accent").add_modifier(Modifier::BOLD) } else { fg(t, "faint") }));
         v.push(Span::raw(" "));
-        acts.extend([Some(Act::Tab(*tab)), None]);
+        acts.extend([Some(Act::Tab(tab)), None]);
     }
     (v, acts)
 }
@@ -740,5 +896,56 @@ mod tests {
         let mut buf2 = Buffer::empty(area);
         draw(&t, "orbit", &m, area, &mut buf2);
         assert_ne!(buf2[(r.x + 3, r.y)].bg, before);
+    }
+
+    /// The theme moves the tabs: in every layout and place, each tab is
+    /// on screen once, in the theme's order, with its own name; nothing
+    /// breaks at any size; hidden means none.
+    #[test]
+    fn tabs_go_where_the_theme_says() {
+        use crate::theme::{TabAlign, TabLook, TabPos};
+        let base = Theme::builtin("orbit").unwrap();
+        for layout in crate::theme::LAYOUTS {
+            for pos in [TabPos::Top, TabPos::Bottom, TabPos::Left, TabPos::Right, TabPos::Hidden] {
+                for look in [TabLook::Block, TabLook::Underline, TabLook::Brackets] {
+                    let mut t = base.clone();
+                    t.tabs.position = pos;
+                    t.tabs.look = look;
+                    t.tabs.align = Some(TabAlign::End);
+                    t.tabs.order = ["screens", "code", "sessions", "diagrams"].map(String::from).to_vec();
+                    t.tabs.labels.insert("sessions".into(), "Crew".into());
+                    for tab in [Tab::Sessions, Tab::Diagrams] {
+                        let m = Model::demo(tab, 0.);
+                        for (w, h) in [(1, 1), (20, 5), (40, 10), (80, 24)] {
+                            let area = Rect::new(0, 0, w, h);
+                            draw(&t, layout, &m, area, &mut Buffer::empty(area));
+                        }
+                        let area = Rect::new(0, 0, 140, 42);
+                        let mut buf = Buffer::empty(area);
+                        draw(&t, layout, &m, area, &mut buf);
+                        let tabs: Vec<(Rect, Act)> = m.hits.all().into_iter().filter(|(_, a)| matches!(a, Act::Tab(_))).collect();
+                        if pos == TabPos::Hidden {
+                            assert!(tabs.is_empty(), "{layout}: hidden tabs are drawn");
+                            continue;
+                        }
+                        let order: Vec<Act> = tabs.iter().map(|(_, a)| a.clone()).collect();
+                        assert_eq!(order, [Tab::Screens, Tab::Code, Tab::Sessions, Tab::Diagrams].map(Act::Tab).to_vec(), "{layout}/{pos:?}/{look:?}: each once, in order");
+                        let (r, _) = &tabs[2];
+                        let text: String = (r.x..r.right()).flat_map(|x| (r.y..r.bottom()).map(move |y| (x, y))).map(|p| buf[p].symbol().to_string()).collect();
+                        assert!(text.contains("Crew"), "{layout}/{pos:?}: the label is used: {text}");
+                        let along = |r: &Rect| if matches!(pos, TabPos::Left | TabPos::Right) { r.y } else { r.x };
+                        assert!(tabs.windows(2).all(|p| along(&p[0].0) < along(&p[1].0)), "{layout}/{pos:?}: in order along the bar");
+                        let edge = match pos {
+                            TabPos::Top => tabs.iter().all(|(r, _)| r.y == 0),
+                            TabPos::Bottom => tabs.iter().all(|(r, _)| r.y == 41),
+                            TabPos::Left => tabs.iter().all(|(r, _)| r.x == 0),
+                            TabPos::Right => tabs.iter().all(|(r, _)| r.right() == 140),
+                            _ => true,
+                        };
+                        assert!(edge, "{layout}/{pos:?}: on its edge: {tabs:?}");
+                    }
+                }
+            }
+        }
     }
 }

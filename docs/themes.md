@@ -130,6 +130,32 @@ cyan white`, and the same with `bright_` in front.
 | `titles` | `upper` or `normal` |
 | `banner` | text drawn in the block font where a layout has a banner (A–Z, 0–9, Cyrillic) |
 
+## `[tabs]`
+
+Where the four tabs (`sessions`, `code`, `diagrams`, `screens`) go, in
+what order, and what they are called.
+
+```toml
+[tabs]
+position = "left"                 # layout, top, bottom, left, right, hidden
+align = "start"                   # start, center, end
+style = "underline"               # block, underline, brackets
+icons = true
+numbers = false
+order = ["code", "sessions", "diagrams"]
+labels = { sessions = "Crew", code = "Source" }
+```
+
+| key | |
+|---|---|
+| `position` | `layout` (default): where the layout puts them. `top` or `bottom`: a row of their own across the screen. `left` or `right`: a column, like an activity bar. `hidden`: no tab bar; keys and commands still switch tabs |
+| `align` | where along their bar: `start`, `center`, `end` (default: centred on a row, from the top in a column) |
+| `style` | how the open tab stands out: `block` (filled with `accent`), `underline` (accent text; a bar on the outer edge in a column), `brackets` (`[Code]`) |
+| `icons` | an icon before each name (default: as the layout likes) |
+| `numbers` | `1:` `2:` … before each name: the keys that open them |
+| `order` | the tabs in the order they show; `1`-`4` and Tab follow it. A tab left out is hidden from the bar (commands such as `:e` still open it) |
+| `labels` | other names for tabs, by id |
+
 ## `[glyphs]`
 
 Replace any icon: `branch = ""`. Names:

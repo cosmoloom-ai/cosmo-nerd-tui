@@ -1,0 +1,26 @@
+# cockpit: a mission-control desk. Badge, banner and gauges on top; crew,
+# channel and telemetry columns; a teletype at the bottom.
+
+column
+  layers 6 id=header
+    row frame=box
+      art badge 12 pad=0,1
+      banner 44 pad=1,0,0,0
+      column pad=0,1
+        mission 1
+        blank 1
+        gauges 2
+    line 1
+      tabs align=end pad=0,1,0,0 room=20
+  row
+    switch 34 if width >= 120 else 28 id=crew
+      diagrams if tab == diagrams
+      crew
+    switch
+      terminal if tab == sessions id=channel title="Channel {n:02} · {agent}" cursor=off
+      main
+    column 36 if width >= 120 id=telemetry
+      telemetry 10+
+      art mascot 14 if height > 30 frame=panel title="Orbit track" icon=planet id=track
+  ticker 1
+  status 1

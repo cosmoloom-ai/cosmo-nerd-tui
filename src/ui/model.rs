@@ -150,9 +150,10 @@ pub struct MenuItem {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Run {
     Command(String),
-    Key(char),
     Session(usize),
     Theme(String),
+    /// A keymap action, as if its key was pressed ("diagram.connect").
+    Action(String),
     /// Puts the text on the command line to finish.
     Type(String),
 }
@@ -171,29 +172,32 @@ impl Menu {
     /// Every theme, built-in and yours, with its colours; moving through
     /// it shows each one.
     pub fn themes(current: &Theme) -> Menu {
+        let t = current;
         let mut items = vec![];
         let mut sel = 0;
         for (id, yours) in crate::theme::available() {
             let Ok(th) = Theme::load(&id) else {
-                items.push(MenuItem { danger: true, ..MenuItem::new(id.clone(), "cannot be read: theme check says why", None, Run::Theme(id)) });
+                items.push(MenuItem { danger: true, ..MenuItem::new(id.clone(), t.text("menu.themes_unreadable"), None, Run::Theme(id)) });
                 continue;
             };
             if id == current.id {
                 sel = items.len();
             }
-            let warn = if th.warnings.is_empty() { String::new() } else { format!(" · {} warnings", th.warnings.len()) };
-            let mut it = MenuItem::new(th.name.clone(), format!("{id} · {} · {}{warn}", th.layout, if yours { "yours" } else { "built-in" }), None, Run::Theme(id));
+            let n = th.warnings.len();
+            let warn = if n == 0 { String::new() } else { format!(" · {}", t.text_with("menu.themes_warnings", &|k| (k == "n").then(|| n.to_string()))) };
+            let mut it = MenuItem::new(th.name.clone(), format!("{id} · {} · {}{warn}", th.layout, t.text(if yours { "menu.themes_yours" } else { "menu.themes_builtin" })), None, Run::Theme(id));
             it.swatch = ["bg", "surface", "accent", "accent2", "ok", "warn", "err", "info"].iter().map(|c| th.c(c)).collect();
             items.push(it);
         }
-        items.push(MenuItem::new("New theme…", "start your own from this one", Some('n'), Run::Type("theme new ".into())));
+        items.push(MenuItem::new(t.text("menu.new_theme"), t.text("menu.new_theme_about"), Some('n'), Run::Type("theme new ".into())));
         let dim = Style::default().fg(current.c("dim").color());
-        let footer = vec![Line::styled(format!("Yours: {}", crate::theme::user::pretty(&crate::paths::themes_dir())), dim), Line::styled("Save a theme file and it shows here as you edit.", dim)];
-        Menu { sel, footer, revert: Some(current.id.clone()), ..Menu::new("Themes", items, None) }
+        let dir = crate::theme::user::pretty(&crate::paths::themes_dir());
+        let footer = vec![Line::styled(t.text_with("menu.themes_folder", &|k| (k == "dir").then(|| dir.clone())), dim), Line::styled(t.text("menu.themes_note"), dim)];
+        Menu { sel, footer, revert: Some(current.id.clone()), ..Menu::new(t.text("menu.themes"), items, None) }
     }
 
     /// Every command; picking one puts it on the command line.
-    pub fn help() -> Menu {
+    pub fn help(t: &Theme, aliases: &std::collections::HashMap<String, String>) -> Menu {
         let items = crate::core::commands::COMMANDS
             .iter()
             .map(|c| {
@@ -201,7 +205,13 @@ impl Menu {
                 MenuItem::new(format!(":{} {}", c.name, c.usage).trim_end().to_string(), format!("{}{alias}", c.summary), None, Run::Type(format!("{} ", c.name)))
             })
             .collect();
-        Menu::new("Commands", items, None)
+        let mut items: Vec<MenuItem> = items;
+        let mut mine: Vec<_> = aliases.iter().collect();
+        mine.sort();
+        for (name, run) in mine {
+            items.push(MenuItem::new(format!(":{name}"), format!("yours: :{run}"), None, Run::Type(format!("{name} "))));
+        }
+        Menu::new(t.text("menu.commands"), items, None)
     }
 }
 
@@ -212,33 +222,33 @@ impl Model {
     }
 
     /// A right click on session `i`.
-    pub fn session_menu(&self, i: usize, at: (u16, u16)) -> Menu {
+    pub fn session_menu(&self, t: &Theme, i: usize, at: (u16, u16)) -> Menu {
         let live = self.sessions.get(i).is_some_and(|s| s.state.live());
-        let mut items = vec![MenuItem::new("Open its code", "Neovim in its worktree", Some('e'), Run::Command("edit".into()))];
+        let item = |k: &str, key: char, run: &str| MenuItem::new(t.text(&format!("menu.{k}")), t.text(&format!("menu.{k}_about")), Some(key), Run::Command(run.into()));
+        let mut items = vec![item("open_code", 'e', "edit")];
         if live {
-            items.push(MenuItem { danger: true, ..MenuItem::new("Fire", "stop this agent; the session stays", Some('f'), Run::Command("fire".into())) });
+            items.push(MenuItem { danger: true, ..item("fire", 'f', "fire") });
         } else {
-            items.push(MenuItem::new("Rehire", "bring it back", Some('r'), Run::Command("rehire".into())));
+            items.push(item("rehire", 'r', "rehire"));
         }
-        items.push(MenuItem::new("Standup", "what every agent is doing", Some('s'), Run::Command("standup".into())));
+        items.push(item("standup", 's', "standup"));
         Menu::new(self.sessions.get(i).map(|s| s.title.clone()).unwrap_or_default(), items, Some(at))
     }
 
     /// A right click on a diagram's box.
-    pub fn node_menu(&self, at: (u16, u16)) -> Menu {
-        let items = vec![
-            MenuItem::new("Connect", "then click the box it points to", Some('c'), Run::Key('c')),
-            MenuItem::new("Change type", "the next type of this diagram", Some('t'), Run::Key('t')),
-            MenuItem::new("Arrange all", "lay every box out again", Some('L'), Run::Key('L')),
-            MenuItem { danger: true, ..MenuItem::new("Delete", "the box and its lines", Some('x'), Run::Key('x')) },
-        ];
-        Menu::new("Box", items, Some(at))
+    pub fn node_menu(&self, t: &Theme, at: (u16, u16)) -> Menu {
+        let item = |k: &str, action: &str| {
+            let key = self.keymap.labels(&format!("diagram.{action}")).into_iter().next().and_then(|l| (l.chars().count() == 1).then(|| l.chars().next()).flatten());
+            MenuItem::new(t.text(&format!("menu.{k}")), t.text(&format!("menu.{k}_about")), key, Run::Action(format!("diagram.{action}")))
+        };
+        let items = vec![item("connect", "connect"), item("change_type", "type"), item("arrange", "arrange"), MenuItem { danger: true, ..item("delete", "delete") }];
+        Menu::new(t.text("menu.box"), items, Some(at))
     }
 
     /// A right click on a screen.
-    pub fn screen_menu(&self, i: usize, at: (u16, u16)) -> Menu {
+    pub fn screen_menu(&self, t: &Theme, i: usize, at: (u16, u16)) -> Menu {
         let name = self.screens.get(i).map(|s| s.0.clone()).unwrap_or_default();
-        Menu::new(name.clone(), vec![MenuItem::new("Open in browser", "your default browser", Some('o'), Run::Command(format!("screen {name}")))], Some(at))
+        Menu::new(name.clone(), vec![MenuItem::new(t.text("menu.open_browser"), t.text("menu.open_browser_about"), Some('o'), Run::Command(format!("screen {name}")))], Some(at))
     }
 
     /// What every agent is doing; picking one selects it.
@@ -248,18 +258,19 @@ impl Model {
             .iter()
             .enumerate()
             .map(|(i, s)| {
-                let mut it = MenuItem::new(format!("{} {}", t.glyph(s.state.look().0), s.title), format!("{} · {} · {}", s.agent, s.state.label(), s.last), None, Run::Session(i));
+                let mut it = MenuItem::new(format!("{} {}", t.glyph(s.state.look().0), s.title), format!("{} · {} · {}", s.agent, super::pieces::state_label(t, s.state), s.last), None, Run::Session(i));
                 it.danger = s.state == State::Failed;
                 it
             })
             .collect();
-        Menu::new("Standup", items, None)
+        Menu::new(t.text("menu.standup"), items, None)
     }
 
     /// The layoff's question, listing who would be stopped.
     pub fn layoff_modal(&self, t: &crate::theme::Theme) -> Modal {
         let live: Vec<&SessionRow> = self.sessions.iter().filter(|s| s.state.live()).collect();
-        let mut lines = vec![Line::from(format!("Stop all {} running agents?", live.len())), Line::from("")];
+        let n = live.len();
+        let mut lines = vec![Line::from(t.text_with("layoff.question", &|k| (k == "n").then(|| n.to_string()))), Line::from("")];
         for s in &live {
             let (g, c) = s.state.look();
             lines.push(Line::from(vec![
@@ -269,8 +280,9 @@ impl Model {
             ]));
         }
         lines.push(Line::from(""));
-        lines.push(Line::styled("Their sessions stay; :rehire brings one back.", Style::default().fg(t.c("dim").color())));
-        Modal { title: "Layoff".into(), lines, answers: vec![("y".into(), "lay them off".into(), true), ("n".into(), "keep them".into(), false)] }
+        lines.push(Line::styled(t.text("layoff.note"), Style::default().fg(t.c("dim").color())));
+        let (yes, no) = self.keymap.answers();
+        Modal { title: t.text("layoff.title"), lines, answers: vec![(yes, t.text("layoff.yes"), true), (no, t.text("layoff.no"), false)] }
     }
 }
 
@@ -303,9 +315,10 @@ pub struct Model {
     pub doc: Option<Doc>,
     /// Seconds since start (animations).
     pub secs: f64,
-    /// Where the keyboard goes ("NORMAL", "AGENT", "DIAGRAM" …).
-    pub mode: String,
+    /// The key hints for the tab: (keys, hint).
     pub hints: Vec<(String, String)>,
+    /// What keys do (`config.toml`'s `[keys]`).
+    pub keymap: crate::core::keymap::Keymap,
     /// The command line being typed (after `:`), when open.
     pub cmdline: Option<String>,
     /// A question over everything (the layoff asks first).
@@ -404,8 +417,8 @@ impl Model {
             notices: vec![(Level::Warn, "Dark mode for settings needs you".into()), (Level::Err, "fix-login and dark-mode change the same lines in session.rs".into()), (Level::Ok, "Refactor payment client finished".into())],
             doc,
             secs,
-            mode: String::new(),
             hints: vec![],
+            keymap: Default::default(),
             canvas: Default::default(),
             cmdline: None,
             modal: None,
@@ -420,18 +433,10 @@ impl Model {
         m
     }
 
-    /// Show another tab (its mode and key hints come with it).
+    /// Show another tab (its key hints come with it).
     pub fn set_tab(&mut self, tab: Tab) {
         self.tab = tab;
-        let h = |v: &[(&str, &str)]| v.iter().map(|(k, w)| (k.to_string(), w.to_string())).collect();
-        // In a terminal (an agent, Neovim) every key is the program's;
-        // Cosmo's own come after the prefix key.
-        (self.mode, self.hints) = match tab {
-            Tab::Sessions => ("AGENT".into(), h(&[("^\\", "then"), (":", "command"), ("n", "new"), ("j/k", "switch"), ("1-4", "tabs"), ("e", "code"), ("t", "theme"), ("q", "quit")])),
-            Tab::Code => ("NVIM".into(), h(&[("^\\", "then"), (":", "command"), ("o", "open file"), ("1-4", "tabs"), ("t", "theme"), ("q", "quit")])),
-            Tab::Diagrams => ("DIAGRAM".into(), h(&[("a", "add"), ("c", "connect"), ("e", "rename"), ("t", "type"), ("x", "delete"), ("L", "arrange"), ("u", "undo"), ("s", "save"), (":", "command")])),
-            Tab::Screens => ("SCREENS".into(), h(&[("enter", "open in browser"), ("j/k", "pick"), ("1-4", "tabs"), (":", "command"), ("t", "theme")])),
-        };
+        self.hints = self.keymap.hints(tab);
     }
 }
 

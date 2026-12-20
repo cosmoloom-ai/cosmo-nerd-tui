@@ -1,0 +1,121 @@
+# config.toml
+
+`~/.config/cosmo-nerd-tui/config.toml` (`%APPDATA%\cosmo-nerd-tui\` on
+Windows; `COSMO_NERD_TUI_HOME` moves the folder). Every key is optional.
+
+```toml
+theme = "sakura"                # a theme id (docs/themes.md); orbit if not set
+layout = "mine"                 # instead of the theme's (docs/layouts.md)
+prefix = "ctrl+\\"              # the key before Cosmo's own while an agent or Neovim has the keyboard
+editor = "nvim"                 # the Neovim the Code tab runs
+agent = "claude_code"           # what new sessions start with (claude_code, codex, gemini …)
+worktrees = true                # each new session in its own git worktree
+mouse = true                    # click, drag, scroll
+animations = true               # art and spinners move
+art = true                      # the theme's art at all
+fps = 12                        # frames a second while something moves
+live_reload = true              # redraw when a theme or layout file is saved
+
+[keys]
+quit = ["ctrl+q"]               # replaces q, esc and ctrl+c
+themes = ["T"]
+down = ["j", "down", "ctrl+n"]
+
+[keys.diagram]
+add = ["+", "a"]
+delete = ["x", "delete", "backspace"]
+
+[keys.menu]
+close = ["esc", "q", "h"]
+
+[keys.question]
+yes = ["Y"]                     # the risky answer (the layoff): make it harder to hit
+
+[hints]
+sessions = ["new", "switch", "code", "quit"]
+diagrams = ["add", "connect", "delete", "undo", "redo", "fit"]
+
+[aliases]
+ship = "standup"                # :ship
+cc = "hire claude_code"         # :cc fix the tests  →  :hire claude_code fix the tests
+```
+
+`cosmo-nerd-tui keys` prints every action with its keys as they are now,
+ready to copy into `config.toml`. Mistakes (an action that does not exist,
+a key that is not a key) are said when the app starts, with what you
+probably meant.
+
+## `[keys]`
+
+Each action takes a key or a list of keys; what you set replaces the
+default. A key is one character (`q`, `L`, `:`, `+`; a capital means
+shift), or a name: `enter`, `esc`, `tab`, `space`, `backspace`, `delete`,
+`insert`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`,
+`pagedown`, `f1`…`f12`. `ctrl+`, `alt+` and `shift+` go in front:
+`ctrl+n`, `alt+enter`, `shift+tab`.
+
+| action | default | |
+|---|---|---|
+| `quit` | `q` `esc` `ctrl+c` | leave |
+| `command` | `:` | the command line |
+| `help` | `?` | every command |
+| `next_tab`, `prev_tab` | `tab`, `shift+tab` | the next tab, the one before |
+| `tab1` … `tab4` | `1` … `4` | a tab, in the theme's order |
+| `themes` | `t` | the theme picker |
+| `layout` | `l` | the next layout |
+| `new` | `n` | Sessions: hire an agent |
+| `code` | `e` | Sessions: its code, in Neovim |
+| `open_file` | `o` | Code: open a file |
+| `down`, `up` | `j` `down`, `k` `up` | Sessions, Screens: the next one, the one before |
+| `open` | `enter` | Screens: open in the browser |
+
+### `[keys.diagram]`
+
+In the Diagrams tab these come first, so `t` there changes a box's type
+and `e` renames it.
+
+| action | default | |
+|---|---|---|
+| `add` | `a` | a new box |
+| `connect` | `c` | a line from the picked box to the next one clicked |
+| `rename` | `e` | rename the picked box |
+| `type` | `t` | the picked box's next type |
+| `delete` | `x` `delete` | delete what is picked |
+| `arrange` | `L` | lay every box out again |
+| `undo`, `redo` | `u`, `r` | |
+| `save` | `s` | |
+| `fit` | `f` | fit the diagram in view |
+| `next_box`, `prev_box` | `n`, `N` | pick the next box, the one before |
+| `left` `right` `up` `down` | arrows | move the picked box |
+
+### `[keys.menu]` and `[keys.question]`
+
+| | action | default |
+|---|---|---|
+| menu | `down`, `up` | `j` `down`, `k` `up` |
+| | `pick` | `enter` |
+| | `close` | `esc` `q` |
+| question | `yes` | `y` |
+| | `no` | `n` `esc` |
+
+A menu item's own letter (shown beside it) picks it too.
+
+## `[hints]`
+
+The key hints in the status line, for each tab (`sessions`, `code`,
+`diagrams`, `screens`), in order. They show the keys you set, and a click
+on one does what its key does.
+
+`prefix`, `command`, `help`, `new`, `switch`, `pick`, `tabs`, `code`,
+`theme`, `layout`, `quit`, `open_file`, `open`, `add`, `connect`,
+`rename`, `type`, `delete`, `arrange`, `undo`, `redo`, `save`, `fit`.
+
+What each hint says is the theme's: `[text.hint]` in a theme
+(`quit = "abort"`), see [themes.md](themes.md#text).
+
+## `[aliases]`
+
+Commands of your own. An alias's text takes its place, and what you type
+after it follows: `cc = "hire claude_code"` makes `:cc fix the tests`
+run `:hire claude_code fix the tests`. An alias cannot hide one of the app's
+commands. `?` lists yours with the rest.

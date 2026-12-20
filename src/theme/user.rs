@@ -13,7 +13,7 @@ use unicode_width::UnicodeWidthStr;
 /// The art slots the layouts draw.
 pub const SLOTS: &[&str] = &["mascot", "banner", "badge", "splash"];
 
-const TOP: &[&str] = &["meta", "palette", "style", "glyphs", "art", "ansi", "tabs"];
+const TOP: &[&str] = &["meta", "palette", "style", "glyphs", "art", "ansi", "tabs", "layout", "panels", "text"];
 const TABS: &[&str] = &["position", "align", "style", "icons", "numbers", "order", "labels"];
 const META: &[&str] = &["name", "author", "description", "inherits"];
 const STYLE: &[&str] = &["layout", "border", "icons", "spinner", "spinner_fps", "bar", "titles", "banner"];
@@ -65,7 +65,7 @@ pub fn scaffold(id: &str, from: &str) -> Result<PathBuf> {
     let spinner = format!("[{}]", parent.spinner.iter().map(|f| format!("\"{f}\"")).collect::<Vec<_>>().join(", "));
     let bar = format!("[\"{}\", \"{}\"]", parent.bar.0, parent.bar.1);
     for (k, v, note) in [
-        ("layout", format!("\"{}\"", parent.layout), LAYOUTS.join(", ")),
+        ("layout", format!("\"{}\"", parent.layout), format!("{}, a layout of yours, or a file here (\"mine.layout\")", LAYOUTS.join(", "))),
         ("border", format!("\"{}\"", border_name(parent.border)), "plain, rounded, double, thick, ascii, pixel, block, none".into()),
         ("icons", format!("\"{}\"", icons_name(parent.icons)), "nerd (needs a Nerd Font), unicode, ascii".into()),
         ("spinner", spinner, "or a name: orbit, braille, dots, line, blocks, moon, star, pacman".into()),
@@ -167,6 +167,7 @@ pub fn lint(id: &str, text: &str) -> Vec<String> {
             "meta" => table.keys().for_each(|k| check("meta.", k, META)),
             "style" => table.keys().for_each(|k| check("style.", k, STYLE)),
             "tabs" => table.keys().for_each(|k| check("tabs.", k, TABS)),
+            "layout" => table.keys().for_each(|k| check("layout.", k, &["tree"])),
             "glyphs" => table.keys().for_each(|k| check("glyphs.", &k.to_ascii_lowercase(), GLYPHS)),
             "art" => {
                 for (slot, a) in table {
@@ -183,7 +184,7 @@ pub fn lint(id: &str, text: &str) -> Vec<String> {
 }
 
 /// The known word closest to `word`, if one is close.
-fn nearest<'a>(word: &str, known: &[&'a str]) -> Option<&'a str> {
+pub fn nearest<'a>(word: &str, known: &[&'a str]) -> Option<&'a str> {
     known.iter().map(|k| (distance(word, k), *k)).filter(|(d, k)| *d <= (k.len() / 3).max(1)).min_by_key(|(d, _)| *d).map(|(_, k)| k)
 }
 

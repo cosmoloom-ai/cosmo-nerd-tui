@@ -23,7 +23,7 @@ pub const COMMANDS: &[Spec] = &[
     Spec { name: "diagram", aliases: &["d"], usage: "[kind] [title]", summary: "a new diagram" },
     Spec { name: "screen", aliases: &["open"], usage: "<name>", summary: "open a screen in the browser" },
     Spec { name: "theme", aliases: &["colorscheme"], usage: "[id | new <id> [from]]", summary: "pick a theme, or start your own" },
-    Spec { name: "layout", aliases: &[], usage: "<orbit|cockpit|arcade|zen>", summary: "switch layout" },
+    Spec { name: "layout", aliases: &[], usage: "<name>", summary: "switch layout (orbit, cockpit, arcade, zen or yours)" },
     Spec { name: "trust", aliases: &[], usage: "", summary: "let agents run in this folder" },
     Spec { name: "help", aliases: &["h", "?"], usage: "", summary: "keys and commands" },
     Spec { name: "quit", aliases: &["q", "q!", "qa", "qa!"], usage: "", summary: "leave (agents keep running in Cosmo's background core)" },
@@ -62,6 +62,18 @@ pub fn complete(prefix: &str) -> Vec<&'static Spec> {
     let mut v: Vec<&Spec> = COMMANDS.iter().filter(|c| c.name.starts_with(prefix)).collect();
     v.extend(COMMANDS.iter().filter(|c| !c.name.starts_with(prefix) && c.aliases.iter().any(|a| a.starts_with(prefix))));
     v
+}
+
+/// A typed line, your aliases (`config.toml`'s `[aliases]`) first: an
+/// alias's text takes its place, and what was typed after it follows.
+pub fn parse_with(line: &str, aliases: &std::collections::HashMap<String, String>) -> Result<Command, String> {
+    let l = line.trim().trim_start_matches(':').trim();
+    let (word, rest) = l.split_once(char::is_whitespace).map(|(w, r)| (w, r.trim())).unwrap_or((l, ""));
+    match aliases.get(word) {
+        Some(run) if rest.is_empty() => parse(run),
+        Some(run) => parse(&format!("{run} {rest}")),
+        None => parse(line),
+    }
 }
 
 /// A typed line (with or without its `:`).
@@ -128,8 +140,9 @@ pub fn parse(line: &str) -> Result<Command, String> {
         },
         "layout" => {
             let l = need("a layout")?;
-            if !crate::theme::LAYOUTS.contains(&l.as_str()) {
-                return Err(format!("no layout {l}: {}", crate::theme::LAYOUTS.join(", ")));
+            let known = crate::ui::tree::available();
+            if !known.iter().any(|(n, _)| *n == l) {
+                return Err(format!("no layout {l}: {}", known.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", ")));
             }
             Command::Layout(l)
         }
@@ -181,6 +194,20 @@ mod tests {
         assert_eq!(parse(":e +7 src/main.rs"), Ok(Command::Edit { file: Some("src/main.rs".into()), line: Some(7) }));
         assert_eq!(parse(":nvim notes.md"), Ok(Command::Edit { file: Some("notes.md".into()), line: None }));
         assert_eq!(parse(":e"), Ok(Command::Edit { file: None, line: None }));
+    }
+
+    #[test]
+    fn your_aliases_run_with_what_follows() {
+        let mine: std::collections::HashMap<String, String> = [("ship".to_string(), "standup".to_string()), ("cc".to_string(), "hire claude_code".to_string())].into();
+        assert!(matches!(parse_with(":ship", &mine), Ok(Command::Standup)));
+        match parse_with("cc fix the tests", &mine) {
+            Ok(Command::Hire { agent, prompt }) => {
+                assert_eq!(agent.as_deref(), Some("claude_code"));
+                assert_eq!(prompt, "fix the tests");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(parse_with("standup", &mine), Ok(Command::Standup)), "commands still work");
     }
 
     #[test]

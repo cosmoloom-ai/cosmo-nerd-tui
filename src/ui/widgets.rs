@@ -1,6 +1,6 @@
 //! Drawing pieces every layout uses, all in the theme's terms.
 
-use super::model::{Level, Menu, Model, SessionRow, State, WorktreeRow};
+use super::model::{Level, Menu, SessionRow, State, WorktreeRow};
 use super::mouse::{Act, Hits};
 use crate::theme::Theme;
 use crate::theme::art::{Anchor, Fit, draw_pixels};
@@ -29,21 +29,26 @@ pub fn fill(buf: &mut Buffer, area: Rect, t: &Theme, bg: &str) {
 pub fn panel<'a>(t: &Theme, title: &str, icon: &str, focused: bool) -> Block<'a> {
     let border = if focused { "border_focus" } else { "border" };
     let mut b = Block::default()
-        .borders(if t.border.visible() { Borders::ALL } else { Borders::NONE })
-        .border_set(t.border.set())
+        .borders(if t.border().visible() { Borders::ALL } else { Borders::NONE })
+        .border_set(t.border().set())
         .border_style(fg(t, border))
         .style(on(t, "fg", "surface"))
         .padding(Padding::horizontal(1));
     if !title.is_empty() {
-        let mut spans = vec![Span::raw(" ")];
-        if !icon.is_empty() {
-            spans.push(Span::styled(format!("{} ", t.glyph(icon)), fg(t, if focused { "accent" } else { "dim" })));
-        }
-        spans.push(Span::styled(t.title(title), fg(t, if focused { "fg" } else { "dim" }).add_modifier(Modifier::BOLD)));
-        spans.push(Span::raw(" "));
-        b = b.title(Line::from(spans));
+        b = b.title(panel_title(t, title, icon, focused));
     }
     b
+}
+
+/// A panel's title: the icon, then the title.
+pub fn panel_title(t: &Theme, title: &str, icon: &str, focused: bool) -> Line<'static> {
+    let mut spans = vec![Span::raw(" ")];
+    if !icon.is_empty() {
+        spans.push(Span::styled(format!("{} ", t.glyph(icon)), fg(t, if focused { "accent" } else { "dim" })));
+    }
+    spans.push(Span::styled(t.title(title), fg(t, if focused { "fg" } else { "dim" }).add_modifier(Modifier::BOLD)));
+    spans.push(Span::raw(" "));
+    Line::from(spans)
 }
 
 /// A session's state mark: the spinner while it works.
@@ -131,19 +136,9 @@ pub fn segments(t: &Theme, parts: &[(String, &str, &str)]) -> Line<'static> {
     Line::from(v)
 }
 
-/// Key hints: `key` in a cap, then what it does.
-/// What clicking each span of [`hints`] does.
+/// What clicking each span of the key hints does: their hint.
 pub fn hint_acts(hints: &[(String, String)]) -> Vec<Option<Act>> {
-    hints.iter().flat_map(|(k, _)| [Some(Act::Key(k.clone())), Some(Act::Key(k.clone()))]).collect()
-}
-
-pub fn hints(t: &Theme, hints: &[(String, String)]) -> Line<'static> {
-    let mut v = vec![];
-    for (k, what) in hints {
-        v.push(Span::styled(format!(" {k} "), on(t, "bg", "dim").add_modifier(Modifier::BOLD)));
-        v.push(Span::styled(format!(" {what}  "), fg(t, "dim")));
-    }
-    Line::from(v)
+    hints.iter().flat_map(|(_, id)| [Some(Act::Key(id.clone())), Some(Act::Key(id.clone()))]).collect()
 }
 
 /// Draw a theme's art slot; true when there was art to draw.
@@ -189,28 +184,6 @@ pub fn banner(t: &Theme, text_fallback: &str, area: Rect, buf: &mut Buffer, secs
     Paragraph::new(Line::styled(t.title(text_fallback), fg(t, "accent").add_modifier(Modifier::BOLD))).render(area, buf);
 }
 
-/// The selected session's screen in a panel.
-pub fn terminal(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer, focused: bool) {
-    let title = m.selected_session().map(|s| format!("{} · {}", s.agent, s.title)).unwrap_or_default();
-    let block = panel(t, &title, "terminal", focused);
-    let inner = block.inner(area);
-    block.render(area, buf);
-    fill(buf, inner, t, "bg");
-    m.hits.add(inner, Act::Pane);
-    let p = Paragraph::new(ansi_lines(t, &m.term)).style(on(t, "fg", "bg"));
-    p.render(inner.inner(ratatui::layout::Margin { horizontal: 1, vertical: 0 }), buf);
-    // The agent's cursor.
-    let row = inner.y + m.term.len() as u16 + 1;
-    if row < inner.y + inner.height
-        && let Some(c) = buf.cell_mut((inner.x + 1, row))
-    {
-        let blink = ((m.secs * 2.) as u64).is_multiple_of(2);
-        if blink {
-            c.set_symbol("█").set_fg(t.c("accent").color());
-        }
-    }
-}
-
 /// Lines in the 16 terminal colours, in the theme's.
 pub fn ansi_lines(t: &Theme, lines: &[Line<'static>]) -> Vec<Line<'static>> {
     let map = |c: Option<ratatui::style::Color>| match c {
@@ -237,75 +210,6 @@ pub fn centered(text: Line<'static>, area: Rect, buf: &mut Buffer) {
     Paragraph::new(text).alignment(Alignment::Center).render(area, buf);
 }
 
-/// The editor pane: Neovim's screen. Here a made-up one (line numbers, the
-/// cursor line, a status line); the app draws Neovim's own frame.
-pub fn editor(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer, focused: bool, framed: bool) {
-    let branch = m.sel_worktree.and_then(|i| m.worktrees.get(i)).map(|w| w.branch.clone()).or_else(|| m.selected_session().and_then(|s| s.branch.clone())).unwrap_or_else(|| m.branch.clone());
-    let inner = if framed {
-        let block = panel(t, &format!("Neovim · {branch} · {}", m.code_file), "neovim", focused);
-        let inner = block.inner(area);
-        block.render(area, buf);
-        inner
-    } else {
-        area
-    };
-    if inner.height < 3 || inner.width < 8 {
-        return;
-    }
-    m.hits.add(inner, Act::Pane);
-    fill(buf, inner, t, "bg");
-    let ansi = |i: usize| t.ansi[i].color();
-    let rows = inner.height as usize - 2;
-    let (cur_line, cur_col) = m.code_cursor;
-    let code = ansi_lines(t, &m.code);
-    for r in 0..rows {
-        let y = inner.y + r as u16;
-        let n = r + 1;
-        let row = Rect { y, height: 1, ..inner };
-        if n == cur_line {
-            buf.set_style(row, Style::default().bg(t.c("raised").color()));
-        }
-        match code.get(r) {
-            Some(line) => {
-                let num = Span::styled(format!("{n:>4} "), if n == cur_line { fg(t, "accent2").add_modifier(Modifier::BOLD) } else { fg(t, "faint") });
-                let mut spans = vec![num];
-                spans.extend(line.spans.iter().cloned());
-                Line::from(spans).render(row, buf);
-            }
-            None => {
-                buf.set_string(inner.x, y, "~", Style::default().fg(ansi(4)));
-            }
-        }
-    }
-    // The cursor: a block on its cell.
-    if cur_line >= 1 && cur_line <= rows {
-        let (x, y) = (inner.x + 5 + cur_col as u16 - 1, inner.y + cur_line as u16 - 1);
-        if let Some(c) = buf.cell_mut((x, y))
-            && x < inner.right()
-        {
-            c.set_bg(t.c("fg").color()).set_fg(t.c("bg").color());
-        }
-    }
-    // Status line and command line.
-    let sy = inner.y + inner.height - 2;
-    let status = Rect { y: sy, height: 1, ..inner };
-    buf.set_style(status, on(t, "fg", "raised"));
-    let left = Line::from(vec![
-        Span::styled(" NORMAL ", on(t, "bg", "accent").add_modifier(Modifier::BOLD)),
-        Span::styled(format!(" {} {} ", t.glyph("branch"), branch), on(t, "info", "surface")),
-        Span::styled(format!(" {}", m.code_file), on(t, "fg", "raised")),
-    ]);
-    left.render(status, buf);
-    let right = format!("rust  utf-8  {cur_line}:{cur_col}  Top ");
-    let rw = right.width() as u16;
-    if status.width > rw + 40 {
-        buf.set_string(status.right() - rw, sy, &right, on(t, "dim", "raised"));
-    }
-    let lines = m.code.len();
-    let bytes: usize = m.code.iter().map(|l| l.width() + 1).sum();
-    buf.set_string(inner.x, sy + 1, format!("\"{}\" {lines}L, {bytes}B", m.code_file), fg(t, "dim"));
-}
-
 /// The command line over the bottom row, with what it could complete to.
 pub fn command_line(t: &Theme, text: &str, area: Rect, buf: &mut Buffer, hits: &Hits) {
     if area.height < 2 {
@@ -328,7 +232,7 @@ pub fn command_line(t: &Theme, text: &str, area: Rect, buf: &mut Buffer, hits: &
     let h = (shown.len() as u16 + 2).min(area.height - 1);
     let r = Rect { x: area.x, y: row.y - h, width: w, height: h };
     ratatui::widgets::Clear.render(r, buf);
-    let block = Block::default().borders(Borders::ALL).border_set(t.border.set()).border_style(fg(t, "border_focus")).style(on(t, "fg", "raised"));
+    let block = Block::default().borders(Borders::ALL).border_set(t.border().set()).border_style(fg(t, "border_focus")).style(on(t, "fg", "raised"));
     let inner = block.inner(r);
     block.render(r, buf);
     for (i, s) in shown.iter().enumerate().take(inner.height as usize) {
@@ -413,7 +317,7 @@ pub fn menu(t: &Theme, mn: &Menu, area: Rect, buf: &mut Buffer, hits: &Hits) {
     ratatui::widgets::Clear.render(r, buf);
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_set(t.border.set())
+        .border_set(t.border().set())
         .border_style(fg(t, "border_focus"))
         .style(on(t, "fg", "raised"))
         .title(Line::from(vec![Span::raw(" "), Span::styled(t.title(&mn.title), fg(t, "fg").add_modifier(Modifier::BOLD)), Span::raw(" ")]));

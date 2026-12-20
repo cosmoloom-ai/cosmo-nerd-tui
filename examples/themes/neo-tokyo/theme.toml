@@ -192,3 +192,75 @@ OwwOOwkwwkwwwwwwkwwkwO
 .....OOOO......OOOOO..
 """,
 ]
+
+# ---- panels -------------------------------------------------------------------
+#
+# Any piece of the layout, changed: by its name (every piece of that kind)
+# or by the id the layout gives it. Cockpit's ids are header, crew,
+# channel, telemetry and track: `cosmo-nerd-tui layout show cockpit`.
+# Options: title (with {placeholders}), icon, border, frame (panel, box,
+# off), pad, bg, titles, colors.<name>, hidden, and size / if / else to
+# move it. All of them: docs/layouts.md, or `cosmo-nerd-tui layout pieces`.
+
+[panels.crew]
+title = "Agents {count}"            # {count}: how many sessions
+
+[panels.channel]                    # the agent's terminal on the Sessions tab
+title = "{agent} ─ {title}"
+icon = "rocket"
+
+[panels.track]                      # the panel the lucky cat sits in
+title = "Maneki-neko"
+icon = "heart"
+colors.border = "torii"             # this panel only
+
+[panels.ticker]
+speed = "12"                        # the teletype, a bit faster
+
+# ---- words ----------------------------------------------------------------------
+#
+# Every text on screen can be the theme's. `cosmo-nerd-tui theme texts`
+# prints them all, grouped like this. {name} is filled in; a key ending in
+# _one is used when the number is 1.
+
+[text.mode]
+sessions = "AGENTS"
+
+[text.state]
+needs_you = "calling"
+idle = "resting"
+
+[text.mascot]
+quiet = "All quiet in Shibuya."
+needs = "{needs} agents are calling!"
+needs_one = "An agent is calling!"
+
+[text.layoff]
+title = "Last train"
+question = "Send all {n} agents home?"
+yes = "send them home"
+
+# ---- a layout of its own --------------------------------------------------------
+#
+# Instead of [style] layout, a theme can carry its layout: the same lines
+# as a .layout file (docs/layouts.md), or `layout = "neo.layout"` in
+# [style] for a file next to this one. The [panels] above still apply:
+# the ids track and channel are here too. Take the #s off to try it.
+#
+# [layout]
+# tree = """
+# column
+#   line 1 bg=surface
+#     text " 東京 " color=accent bold
+#     tabs numbers
+#     stats align=end
+#   row
+#     column 32 id=side
+#       art mascot 14 frame=panel id=track
+#       crew
+#     switch
+#       terminal if tab == sessions id=channel
+#       main
+#   ticker 1
+#   status 1 style=vim
+# """

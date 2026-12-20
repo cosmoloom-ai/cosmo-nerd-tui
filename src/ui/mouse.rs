@@ -20,7 +20,7 @@ pub enum Act {
     Radar(usize),
     Diagram(usize),
     Screen(usize),
-    /// A key hint: as if the key was pressed.
+    /// A key hint (its id: "new", "switch" …): as if its key was pressed.
     Key(String),
     /// A command line to run (`fire`, `screen login` …).
     Run(String),

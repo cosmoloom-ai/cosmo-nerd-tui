@@ -1,8 +1,9 @@
 # Themes
 
 A theme is one TOML file. It sets the colours, the borders, the icon set,
-the spinner, the layout, and pixel art for a few named places on screen.
-A theme can inherit another one and change only what it wants.
+the spinner, the layout and any panel in it, every word on screen, and
+pixel art for a few named places. A theme can inherit another one and
+change only what it wants.
 
 The built-in themes are `orbit` (the base), `kosmos`, `arcade` and
 `phosphor`. Their files are in [`themes/`](../themes) and are good starting
@@ -31,7 +32,8 @@ it shows each theme on the spot, Enter or a click keeps it, Esc goes back.
 | `theme list` | every theme, built-in and yours |
 | `theme new ID [FROM]` | a theme of yours, starting from FROM (orbit if not given) |
 | `theme copy BUILTIN [ID]` | a built-in theme written out whole, to change anything |
-| `theme check ID` | what in the file does nothing: unknown keys (with what you probably meant), colours that are not colours, missing pictures |
+| `theme check ID` | what in the file does nothing: unknown keys (with what you probably meant), colours that are not colours, missing pictures, `[panels]` that match nothing |
+| `theme texts [ID]` | every text on screen, with the theme's words: copy what you want into `[text]` |
 | `theme path` | where your themes go |
 
 Two examples to copy into your themes folder:
@@ -121,7 +123,7 @@ cyan white`, and the same with `bright_` in front.
 
 | key | values |
 |---|---|
-| `layout` | `orbit`, `cockpit`, `arcade`, `zen` |
+| `layout` | `orbit`, `cockpit`, `arcade`, `zen`, a layout of yours, or a file next to the theme: `"neo.layout"` ([layouts.md](layouts.md)) |
 | `border` | `rounded`, `plain`, `double`, `thick`, `ascii`, `pixel`, `block`, `none` |
 | `icons` | `nerd` (needs a [Nerd Font](https://www.nerdfonts.com)), `unicode`, `ascii` |
 | `spinner` | `orbit`, `braille`, `dots`, `line`, `blocks`, `moon`, `star`, `pacman`, or a list of frames: `["◐", "◓", "◑", "◒"]` |
@@ -155,6 +157,68 @@ labels = { sessions = "Crew", code = "Source" }
 | `numbers` | `1:` `2:` … before each name: the keys that open them |
 | `order` | the tabs in the order they show; `1`-`4` and Tab follow it. A tab left out is hidden from the bar (commands such as `:e` still open it) |
 | `labels` | other names for tabs, by id |
+
+## `[layout]` and `[panels]`
+
+The layout is what is on screen and where: see [layouts.md](layouts.md).
+A theme can bring its own, written in the file:
+
+```toml
+[layout]
+tree = """
+column
+  line 1
+    tabs numbers
+    stats align=end
+  row
+    sessions 30
+    main
+  status 1 style=vim
+"""
+```
+
+and change any piece of the layout it uses, by the piece's name (all of
+that kind) or by its `id`, with the options of [layouts.md](layouts.md#options-every-piece-takes):
+
+```toml
+[panels.sessions]
+title = "Crew {count}"            # {placeholders} work
+icon = "rocket"
+border = "double"
+colors.border = "#ff2e88"         # this panel only
+
+[panels.worktrees]
+hidden = true
+
+[panels.sidebar]                  # the piece with id=sidebar
+size = "30"                       # size, if, else move it too
+```
+
+## `[text]`
+
+Every word the TUI draws is the theme's to change: the mascot's lines,
+the states of a session, the modes, the key hints, the titles, the
+menus, the layoff question. `cosmo-nerd-tui theme texts` prints them all,
+grouped, ready to copy:
+
+```toml
+[text.state]
+working = "on it"
+needs_you = "HELP"
+
+[text.mode]
+sessions = "CREW"
+
+[text.hint]
+quit = "abort"
+
+[text.mascot]
+needs = "{needs} sessions need you!"
+needs_one = "One session needs you!"   # _one: when the number is 1
+```
+
+`{name}` is filled in (`{needs:02}` pads with zeros, `{title:<20}` with
+spaces). A text that is not one the TUI draws is named by `theme check`.
 
 ## `[glyphs]`
 

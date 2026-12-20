@@ -1,0 +1,230 @@
+//! Every word the TUI draws, by key, with its English default. A theme's
+//! `[text]` changes any of them (`"mascot.quiet" = "Тишина на орбите."`).
+//! `{placeholders}` are filled in where the text is drawn; a key ending in
+//! `_one` is used when the number is 1.
+
+/// (key, default). `cosmo-nerd-tui theme texts` prints them.
+pub const TEXTS: &[(&str, &str)] = &[
+    // Orbit, the mascot, says what is going on.
+    ("mascot.quiet", "All quiet in orbit."),
+    ("mascot.working", "{working} agents at work."),
+    ("mascot.working_one", "1 agent at work."),
+    ("mascot.needs", "{needs} sessions need you!"),
+    ("mascot.needs_one", "1 session needs you!"),
+    // Session states.
+    ("state.queued", "queued"),
+    ("state.working", "working"),
+    ("state.needs_you", "needs you"),
+    ("state.waiting", "waiting"),
+    ("state.idle", "idle"),
+    ("state.done", "done"),
+    ("state.failed", "failed"),
+    ("state.stopped", "stopped"),
+    // Where the keyboard goes, by tab.
+    ("mode.sessions", "AGENT"),
+    ("mode.code", "NVIM"),
+    ("mode.diagrams", "DIAGRAM"),
+    ("mode.screens", "SCREENS"),
+    // Key hints: what each does.
+    ("hint.prefix", "then"),
+    ("hint.command", "command"),
+    ("hint.new", "new"),
+    ("hint.switch", "switch"),
+    ("hint.tabs", "tabs"),
+    ("hint.code", "code"),
+    ("hint.theme", "theme"),
+    ("hint.layout", "layout"),
+    ("hint.help", "help"),
+    ("hint.quit", "quit"),
+    ("hint.open_file", "open file"),
+    ("hint.add", "add"),
+    ("hint.connect", "connect"),
+    ("hint.rename", "rename"),
+    ("hint.type", "type"),
+    ("hint.delete", "delete"),
+    ("hint.arrange", "arrange"),
+    ("hint.undo", "undo"),
+    ("hint.redo", "redo"),
+    ("hint.save", "save"),
+    ("hint.fit", "fit"),
+    ("hint.open", "open in browser"),
+    ("hint.pick", "pick"),
+    // Worktrees and the radar.
+    ("worktrees.radar", "Radar"),
+    ("radar.conflict", "conflict"),
+    ("radar.overlap", "overlap"),
+    ("telemetry.alerts", "Alerts"),
+    // Diagrams.
+    ("diagrams.new", "New diagram"),
+    ("diagrams.new_key", ":diagram"),
+    ("inspector.title", "Inspector"),
+    ("inspector.nothing", "Nothing picked"),
+    ("inspector.type", "type"),
+    ("inspector.id", "id"),
+    ("inspector.at", "at"),
+    ("inspector.edges", "edges"),
+    ("inspector.edges_count", "{in} in · {out} out"),
+    ("inspector.add", "Add"),
+    ("inspector.mouse", "Mouse"),
+    ("inspector.drag", "drag a box to move it"),
+    ("inspector.menu", "right click: its menu"),
+    ("inspector.zoom", "scroll to zoom"),
+    // Screens.
+    ("screens.note", "Screens open in your browser."),
+    ("screens.open", "open  enter"),
+    // Status lines.
+    ("status.context", "context"),
+    ("status.press_start", "PRESS START"),
+    ("status.vim_right", "[{meter}] ctx {ctx}%  wt:{worktrees} radar:{radar} "),
+    ("rule.err", "!!"),
+    ("rule.warn", "!"),
+    // Cockpit.
+    ("mission.label", "mission "),
+    ("mission.clock", "T+ {clock}:{secs:02}"),
+    ("gauges.working", "working"),
+    ("gauges.needs", "needs you"),
+    ("gauges.live", "live"),
+    ("gauges.radar", "radar"),
+    ("crew.context", "CTX"),
+    // Arcade.
+    ("scores.player", "1UP"),
+    ("scores.stage", "STAGE"),
+    ("scores.credits", "CREDITS"),
+    ("cards.player", "P{n}"),
+    ("cards.hp", "HP"),
+    ("cards.score", "SCORE"),
+    ("worldmap.conflict", "BOSS FIGHT"),
+    ("worldmap.overlap", "TRAP"),
+    ("worldmap.mark_conflict", "✖"),
+    ("worldmap.mark_overlap", "!"),
+    ("worldmap.mark_main", "★"),
+    ("worldmap.mark", "●"),
+    ("worldmap.link", "┃"),
+    // The editor's mode line.
+    ("editor.mode", "NORMAL"),
+    // Menus and questions.
+    ("menu.themes", "Themes"),
+    ("menu.themes_yours", "yours"),
+    ("menu.themes_builtin", "built-in"),
+    ("menu.themes_unreadable", "cannot be read: theme check says why"),
+    ("menu.themes_warnings", "{n} warnings"),
+    ("menu.new_theme", "New theme…"),
+    ("menu.new_theme_about", "start your own from this one"),
+    ("menu.themes_folder", "Yours: {dir}"),
+    ("menu.themes_note", "Save a theme file and it shows here as you edit."),
+    ("menu.commands", "Commands"),
+    ("menu.open_code", "Open its code"),
+    ("menu.open_code_about", "Neovim in its worktree"),
+    ("menu.fire", "Fire"),
+    ("menu.fire_about", "stop this agent; the session stays"),
+    ("menu.rehire", "Rehire"),
+    ("menu.rehire_about", "bring it back"),
+    ("menu.standup", "Standup"),
+    ("menu.standup_about", "what every agent is doing"),
+    ("menu.box", "Box"),
+    ("menu.connect", "Connect"),
+    ("menu.connect_about", "then click the box it points to"),
+    ("menu.change_type", "Change type"),
+    ("menu.change_type_about", "the next type of this diagram"),
+    ("menu.arrange", "Arrange all"),
+    ("menu.arrange_about", "lay every box out again"),
+    ("menu.delete", "Delete"),
+    ("menu.delete_about", "the box and its lines"),
+    ("menu.open_browser", "Open in browser"),
+    ("menu.open_browser_about", "your default browser"),
+    ("menu.radar", "Radar"),
+    ("layoff.title", "Layoff"),
+    ("layoff.question", "Stop all {n} running agents?"),
+    ("layoff.note", "Their sessions stay; :rehire brings one back."),
+    ("layoff.yes", "lay them off"),
+    ("layoff.no", "keep them"),
+];
+
+/// A key's default.
+pub fn default(key: &str) -> Option<&'static str> {
+    TEXTS.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
+}
+
+/// Every key.
+pub fn keys() -> Vec<&'static str> {
+    TEXTS.iter().map(|(k, _)| *k).collect()
+}
+
+/// `template` with `{name}` and `{name:spec}` filled in by `var`; None
+/// when a name has no value. Specs: a width (`{n:3}`), zero padded
+/// (`{n:02}`), aligned (`{x:<10}`, `{x:>4}`, `{x:^9}`). `{{` is a brace.
+pub fn fill_in(template: &str, var: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let mut out = String::new();
+    let mut cs = template.chars().peekable();
+    while let Some(c) = cs.next() {
+        match c {
+            '{' if cs.peek() == Some(&'{') => {
+                cs.next();
+                out.push('{');
+            }
+            '}' if cs.peek() == Some(&'}') => {
+                cs.next();
+                out.push('}');
+            }
+            '{' => {
+                let mut name = String::new();
+                for d in cs.by_ref() {
+                    if d == '}' {
+                        break;
+                    }
+                    name.push(d);
+                }
+                let (name, spec) = name.split_once(':').unwrap_or((&name, ""));
+                let v = var(name.trim())?;
+                out.push_str(&pad(&v, spec));
+            }
+            c => out.push(c),
+        }
+    }
+    Some(out)
+}
+
+fn pad(v: &str, spec: &str) -> String {
+    use unicode_width::UnicodeWidthStr;
+    if spec.is_empty() {
+        return v.to_string();
+    }
+    let (align, rest) = match spec.chars().next() {
+        Some(a @ ('<' | '>' | '^')) => (Some(a), &spec[1..]),
+        _ => (None, spec),
+    };
+    let zero = rest.starts_with('0') && align.is_none();
+    let Ok(w) = rest.parse::<usize>() else { return v.to_string() };
+    let have = v.width();
+    if have >= w {
+        return v.to_string();
+    }
+    let fill = w - have;
+    let numeric = v.parse::<f64>().is_ok();
+    match align.unwrap_or(if numeric { '>' } else { '<' }) {
+        '>' => format!("{}{v}", if zero { "0" } else { " " }.repeat(fill)),
+        '^' => format!("{}{v}{}", " ".repeat(fill / 2), " ".repeat(fill - fill / 2)),
+        _ => format!("{v}{}", " ".repeat(fill)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placeholders_fill_in_and_pad() {
+        let var = |k: &str| match k {
+            "n" => Some("3".to_string()),
+            "agent" => Some("Codex".to_string()),
+            _ => None,
+        };
+        assert_eq!(fill_in("Channel {n:02} · {agent}", &var).as_deref(), Some("Channel 03 · Codex"));
+        assert_eq!(fill_in("[{agent:<7}] {n:3} {{x}}", &var).as_deref(), Some("[Codex  ]   3 {x}"));
+        assert_eq!(fill_in("{agent} · {title}", &var), None, "a name without a value leaves the text out");
+        let mut seen = std::collections::HashSet::new();
+        for (k, _) in TEXTS {
+            assert!(seen.insert(*k), "{k} twice");
+        }
+    }
+}

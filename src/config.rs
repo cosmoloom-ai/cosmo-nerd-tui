@@ -4,13 +4,14 @@
 
 use crate::paths;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
     /// The theme's id (built-in or one of yours).
     pub theme: String,
-    /// Overrides the theme's layout (orbit, cockpit, arcade, zen).
+    /// Overrides the theme's layout (orbit, cockpit, arcade, zen, or yours).
     pub layout: Option<String>,
     /// Art and spinners move. Off: everything stays still.
     pub animations: bool,
@@ -31,11 +32,18 @@ pub struct Config {
     pub prefix: String,
     /// The Neovim the Code tab runs.
     pub editor: String,
+    /// What keys do: `quit = ["q", "ctrl+c"]`; `[keys.diagram]`,
+    /// `[keys.menu]`, `[keys.question]` for those places.
+    pub keys: toml::Table,
+    /// The hints each tab shows: `sessions = ["new", "switch", "quit"]`.
+    pub hints: HashMap<String, Vec<String>>,
+    /// Your own commands: `ship = "standup"`, then `:ship`.
+    pub aliases: HashMap<String, String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { theme: "orbit".into(), layout: None, animations: true, fps: 12, art: true, worktrees: true, agent: None, live_reload: true, mouse: true, prefix: "ctrl+\\".into(), editor: "nvim".into() }
+        Config { theme: "orbit".into(), layout: None, animations: true, fps: 12, art: true, worktrees: true, agent: None, live_reload: true, mouse: true, prefix: "ctrl+\\".into(), editor: "nvim".into(), keys: Default::default(), hints: HashMap::new(), aliases: HashMap::new() }
     }
 }
 
@@ -51,6 +59,11 @@ impl Config {
             }
             Err(e) => (Config::default(), Some(format!("{}: {e}", path.display()))),
         }
+    }
+
+    /// The keys, hints and aliases asked for, and what in them is wrong.
+    pub fn keymap(&self) -> (crate::core::keymap::Keymap, Vec<String>) {
+        crate::core::keymap::Keymap::from_config(&self.keys, &self.hints, &self.aliases, &self.prefix)
     }
 
     pub fn save(&self) -> anyhow::Result<()> {

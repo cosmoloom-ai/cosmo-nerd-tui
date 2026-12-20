@@ -9,9 +9,10 @@ workspace's screens in your browser, and draw and edit diagrams with the
 mouse, all from a terminal. It works on the same `.cosmo/` folder
 as the desktop app: what one starts, the other sees.
 
-Everything on screen is themeable. A theme is a TOML file with a palette,
-borders, icons, a spinner, a layout, and pixel art: a PNG, an animated GIF,
-or a pixel map written right in the file. Four themes come built in:
+Everything on screen can be changed. A theme is a TOML file with a
+palette, borders, icons, a spinner, a layout, its own words for every
+text, and pixel art: a PNG, an animated GIF, or a pixel map written right
+in the file. Four themes come built in:
 
 | theme | layout | |
 |---|---|---|
@@ -34,6 +35,20 @@ setting, each one explained; [`examples/themes/sakura`](examples/themes/sakura)
 has an animated pixel-art picture. Everything a theme can set is in
 [docs/themes.md](docs/themes.md).
 
+The layouts are files too: which panels, how big, where, and when each
+shows, one piece per line. Copy one and move things around; the running
+app redraws on every save. A theme can bring its own, or change any panel
+of one: its title, icon, border, colours, size, or hide it.
+
+```sh
+cosmo-nerd-tui layout new mine zen       # ~/.config/cosmo-nerd-tui/layouts/mine.layout
+cosmo-nerd-tui layout pieces             # every piece and option
+```
+
+See [docs/layouts.md](docs/layouts.md). Keys, the hints in the status
+line and commands of your own are in `config.toml`
+([docs/config.md](docs/config.md)); `cosmo-nerd-tui keys` prints them all.
+
 ## Status
 
 The core works (sessions, keys, worktrees and the radar through
@@ -54,7 +69,9 @@ click connects, `x` deletes, `L` lays it out, `u` undoes.
 
 Agent terminals and Neovim get every key. Cosmo's own keys come after a
 prefix, `ctrl+\` (set `prefix` in `config.toml`); `ctrl+\` twice sends it
-through. `:` opens a Vim-style command line, with completion:
+through. Every key can be changed in `config.toml`
+([docs/config.md](docs/config.md)). `:` opens a Vim-style command line,
+with completion, and takes aliases of your own:
 
 | command | alias | |
 |---|---|---|
@@ -67,7 +84,7 @@ through. `:` opens a Vim-style command line, with completion:
 | `:radar` | `:conflicts` | where worktrees change the same code |
 | `:theme [id]` | `:colorscheme` | the theme picker, or switch to one |
 | `:theme new id [from]` | | a theme of your own, then edit its file |
-| `:layout name` | | orbit, cockpit, arcade, zen |
+| `:layout name` | | orbit, cockpit, arcade, zen, or one of yours |
 | `:q` | `:quit` | leave; agents keep running in Cosmo's background core |
 
 ## Mouse

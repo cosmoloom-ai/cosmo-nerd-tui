@@ -8,6 +8,7 @@
 pub mod art;
 pub mod color;
 pub mod font;
+pub mod text;
 pub mod user;
 
 use crate::paths;
@@ -16,6 +17,7 @@ use art::{Anchor, Art, Fit, Sprite, TextArt};
 use color::{Paint, Rgb};
 use ratatui::symbols::border;
 use serde::Deserialize;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -76,7 +78,7 @@ pub enum Border {
 }
 
 impl Border {
-    fn parse(s: &str) -> Option<Border> {
+    pub fn parse(s: &str) -> Option<Border> {
         Some(match s.trim().to_ascii_lowercase().as_str() {
             "plain" | "single" => Border::Plain,
             "rounded" | "round" => Border::Rounded,
@@ -178,6 +180,14 @@ impl Default for Tabs {
     }
 }
 
+/// What a layout piece changes while it and what is in it are drawn.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Over {
+    pub colors: Vec<(String, Rgb)>,
+    pub border: Option<Border>,
+    pub upper: Option<bool>,
+}
+
 /// A resolved theme, ready to draw with.
 #[derive(Clone, Debug)]
 pub struct Theme {
@@ -185,7 +195,17 @@ pub struct Theme {
     pub name: String,
     pub author: String,
     pub description: String,
+    /// The layout it is made for: a built-in one, yours, or its own.
     pub layout: String,
+    /// The theme's own layout (`[layout] tree`, or a `.layout` file next to
+    /// it): its text and file.
+    pub layout_src: Option<(String, Option<PathBuf>)>,
+    /// `[panels.<piece or id>]`: options for layout pieces, in order.
+    pub panels: HashMap<String, Vec<(String, String)>>,
+    /// `[text]`: words in place of the defaults ([`text::TEXTS`]).
+    texts: HashMap<String, String>,
+    /// What the piece being drawn changes (colours, border, titles).
+    over: RefCell<Vec<Over>>,
     colors: HashMap<String, Rgb>,
     pub border: Border,
     pub icons: Icons,
@@ -217,11 +237,60 @@ pub struct Theme {
 impl Theme {
     /// A palette colour; an unknown name gives the foreground.
     pub fn c(&self, name: &str) -> Rgb {
-        self.colors.get(name).or_else(|| self.colors.get("fg")).copied().unwrap_or(Rgb(220, 220, 220))
+        self.try_c(name).or_else(|| self.try_c("fg")).unwrap_or(Rgb(220, 220, 220))
     }
 
     pub fn try_c(&self, name: &str) -> Option<Rgb> {
+        let over = self.over.borrow();
+        for o in over.iter().rev() {
+            if let Some((_, c)) = o.colors.iter().rev().find(|(n, _)| n == name) {
+                return Some(*c);
+            }
+        }
         self.colors.get(name).copied()
+    }
+
+    /// A colour as written in a file: a palette name or `#rrggbb`.
+    pub fn paint(&self, s: &str) -> Option<Rgb> {
+        Paint::parse(s).resolve(|n| self.try_c(n))
+    }
+
+    /// The border the piece being drawn uses.
+    pub fn border(&self) -> Border {
+        self.over.borrow().iter().rev().find_map(|o| o.border).unwrap_or(self.border)
+    }
+
+    /// While a piece is drawn: its colours, border, titles.
+    pub fn push_over(&self, o: Over) {
+        self.over.borrow_mut().push(o);
+    }
+
+    pub fn pop_over(&self) {
+        self.over.borrow_mut().pop();
+    }
+
+    /// A text by key ([`text::TEXTS`]): the theme's, else the default.
+    pub fn text(&self, key: &str) -> String {
+        self.texts.get(key).cloned().or_else(|| text::default(key).map(str::to_string)).unwrap_or_else(|| key.to_string())
+    }
+
+    /// A text with a number in it: `key_one` when it is 1.
+    pub fn text_n(&self, key: &str, n: usize, var: &dyn Fn(&str) -> Option<String>) -> String {
+        let one = format!("{key}_one");
+        let k = if n == 1 && (self.texts.contains_key(&one) || text::default(&one).is_some()) { one } else { key.to_string() };
+        self.text_with(&k, var)
+    }
+
+    /// A text with its `{placeholders}` filled in (left as written when
+    /// one has no value).
+    pub fn text_with(&self, key: &str, var: &dyn Fn(&str) -> Option<String>) -> String {
+        let s = self.text(key);
+        text::fill_in(&s, var).unwrap_or(s)
+    }
+
+    /// The texts this theme changes.
+    pub fn texts(&self) -> &HashMap<String, String> {
+        &self.texts
     }
 
     pub fn color_names(&self) -> Vec<&str> {
@@ -261,7 +330,8 @@ impl Theme {
     }
 
     pub fn title(&self, s: &str) -> String {
-        if self.upper_titles { s.to_uppercase() } else { s.to_string() }
+        let upper = self.over.borrow().iter().rev().find_map(|o| o.upper).unwrap_or(self.upper_titles);
+        if upper { s.to_uppercase() } else { s.to_string() }
     }
 
     /// The built-in theme `id`.
@@ -269,9 +339,15 @@ impl Theme {
         load(id, &mut Vec::new())
     }
 
-    /// `id`: a user theme if there is one, else a built-in one.
+    /// `id`: a user theme if there is one, else a built-in one. Its
+    /// warnings include its layout's and its `[panels]`'.
     pub fn load(id: &str) -> Result<Theme> {
-        load(id, &mut Vec::new())
+        let mut t = load(id, &mut Vec::new())?;
+        match crate::ui::tree::Layout::load(&t.layout, &t) {
+            Ok(l) => t.warnings.extend(l.warnings),
+            Err(e) => t.warnings.push(format!("{id}: {e:#}")),
+        }
+        Ok(t)
     }
 }
 
@@ -318,6 +394,16 @@ struct ThemeFile {
     art: HashMap<String, ArtIn>,
     ansi: HashMap<String, String>,
     tabs: TabsIn,
+    layout: LayoutIn,
+    panels: HashMap<String, toml::Table>,
+    text: toml::Table,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+struct LayoutIn {
+    /// The theme's own layout, written in the file.
+    tree: Option<String>,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -452,6 +538,10 @@ fn load(id: &str, seen: &mut Vec<String>) -> Result<Theme> {
         author: String::new(),
         description: String::new(),
         layout: "orbit".into(),
+        layout_src: None,
+        panels: HashMap::new(),
+        texts: HashMap::new(),
+        over: RefCell::new(vec![]),
         colors: HashMap::new(),
         border: Border::default(),
         icons: Icons::default(),
@@ -593,10 +683,48 @@ fn apply(t: &mut Theme, id: &str, f: &ThemeFile, file: Option<&Path>) {
 
     let s = &f.style;
     if let Some(l) = &s.layout {
-        if LAYOUTS.contains(&l.as_str()) {
-            t.layout = l.clone();
+        if l.ends_with(".layout") {
+            // A layout file of the theme's own, next to it.
+            match file.and_then(Path::parent).map(|d| d.join(l)) {
+                Some(p) => match std::fs::read_to_string(&p) {
+                    Ok(text) => {
+                        t.layout = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| id.to_string());
+                        t.layout_src = Some((text, Some(p.clone())));
+                        t.sources.push(p);
+                    }
+                    Err(e) => t.warnings.push(format!("{id}: style.layout {}: {e}", user::pretty(&p))),
+                },
+                None => t.warnings.push(format!("{id}: style.layout \"{l}\": a built-in theme cannot read files")),
+            }
         } else {
-            t.warnings.push(format!("{id}: style.layout \"{l}\" is not one of {}", LAYOUTS.join(", ")));
+            let known = crate::ui::tree::available();
+            if known.iter().any(|(n, _)| n == l) {
+                t.layout = l.clone();
+                t.layout_src = None;
+            } else {
+                let names: Vec<&str> = known.iter().map(|(n, _)| n.as_str()).collect();
+                t.warnings.push(format!("{id}: style.layout \"{l}\" is not a layout ({}; yours go in {})", names.join(", "), user::pretty(&crate::ui::tree::layouts_dir())));
+            }
+        }
+    }
+    if let Some(tree) = &f.layout.tree {
+        t.layout = id.to_string();
+        t.layout_src = Some((tree.clone(), None));
+    }
+    for (name, table) in &f.panels {
+        let mut opts = vec![];
+        flatten(table, "", &mut opts, &mut |e| t.warnings.push(format!("{id}: panels.{name}.{e}")));
+        t.panels.entry(name.to_ascii_lowercase()).or_default().extend(opts);
+    }
+    let mut texts = vec![];
+    flatten(&f.text, "", &mut texts, &mut |e| t.warnings.push(format!("{id}: text.{e}")));
+    for (k, v) in texts {
+        if text::default(&k).is_none() {
+            let keys = text::keys();
+            let near = user::nearest(&k, &keys).map(|n| format!(" (did you mean {n}?)")).unwrap_or_default();
+            t.warnings.push(format!("{id}: text.{k} is not a text the TUI draws{near}; `cosmo-nerd-tui theme texts` lists them"));
+        } else {
+            t.texts.insert(k, v);
         }
     }
     if let Some(b) = &s.border {
@@ -634,6 +762,21 @@ fn apply(t: &mut Theme, id: &str, f: &ThemeFile, file: Option<&Path>) {
     }
     for (k, v) in &f.glyphs {
         t.glyphs.insert(k.to_ascii_lowercase(), v.clone());
+    }
+}
+
+/// A TOML table as `key = value` strings; tables inside become `a.b`.
+fn flatten(table: &toml::Table, prefix: &str, out: &mut Vec<(String, String)>, warn: &mut dyn FnMut(String)) {
+    for (k, v) in table {
+        let key = format!("{prefix}{k}");
+        match v {
+            toml::Value::String(s) => out.push((key, s.clone())),
+            toml::Value::Integer(n) => out.push((key, n.to_string())),
+            toml::Value::Float(n) => out.push((key, n.to_string())),
+            toml::Value::Boolean(b) => out.push((key, b.to_string())),
+            toml::Value::Table(t) => flatten(t, &format!("{key}."), out, warn),
+            _ => warn(format!("{key}: a text, number or true/false")),
+        }
     }
 }
 

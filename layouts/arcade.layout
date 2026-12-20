@@ -1,0 +1,20 @@
+# arcade: a cabinet. The banner and scores, player cards across the top,
+# the stage below, a world map of worktrees, and PRESS START.
+
+column
+  layers 4 id=header
+    row
+      banner 42 pad=1,0,0,2
+    line 2 pad=1,1,0,0
+      scores align=end
+    line 3 pad=2,0,0,0
+      tabs align=end pad=0,1,0,0 numbers room=0
+  cards 7 if tab == sessions
+  row
+    switch
+      terminal if tab == sessions id=stage title="Stage {n}-1 · {title}" icon=rocket cursor=off
+      row
+        diagrams 30 if tab == diagrams
+        main
+    worldmap 36 if width >= 120
+  status 1 style=arcade

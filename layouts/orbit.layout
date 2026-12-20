@@ -1,0 +1,23 @@
+# orbit: Cosmo's base layout. A sidebar with Orbit, the sessions and the
+# worktrees; the open tab beside it.
+#
+# One piece per line, indented under the one it sits in. After the name:
+# a size (12, 8+, 30%, *, 2*, auto), options (key=value, or a word for
+# "on"), and `if …` to show it only sometimes (`else` gives another size).
+# Every piece and option: docs/layouts.md, or `cosmo-nerd-tui layout pieces`.
+
+column
+  # The top bar: where you are, the tabs, what needs you.
+  line 1 bg=surface
+    segments
+    tabs align=center room=70
+    stats align=end
+  row
+    column 38 if width >= 110 else 32 id=sidebar
+      mascot 13 if height >= 34 and art mascot
+      switch 8+
+        diagrams if tab == diagrams
+        sessions
+      worktrees 13 if height >= 26
+    main
+  status 1

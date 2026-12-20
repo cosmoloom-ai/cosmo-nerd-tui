@@ -1,0 +1,19 @@
+# zen: one pane. A tab line on top like a terminal multiplexer's, the
+# open tab, a status line like Vim's.
+
+column
+  line 1
+    text "cosmo :: " caps color=accent bold
+    text "{workspace} [{branch}]  " color=dim
+    sessiontabs if tab == sessions
+    tabs numbers if tab != sessions
+    tabs short optional align=end pad=0,1,0,0 if tab == sessions
+    text "{clock} " align=end color=dim
+  rule 1 notice
+  switch
+    terminal if tab == sessions frame=off wrap cursor=off
+    editor if tab == code frame=off
+    diagram if tab == diagrams frame=off inspector=off
+    screens
+  rule 1
+  status 1 style=vim

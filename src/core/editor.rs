@@ -136,7 +136,9 @@ impl Editor {
     }
 
     fn remote(&self, args: &[&str]) -> Result<String> {
-        let out = Command::new(&self.program).arg("--server").arg(&self.socket).args(args).output().context("could not reach Neovim")?;
+        // Headless: on Windows the remote client otherwise starts a screen
+        // of its own, and its output is that screen's codes, not the answer.
+        let out = Command::new(&self.program).args(["--headless", "--server", &self.socket]).args(args).output().context("could not reach Neovim")?;
         if !out.status.success() {
             bail!("Neovim: {}", String::from_utf8_lossy(&out.stderr).trim());
         }

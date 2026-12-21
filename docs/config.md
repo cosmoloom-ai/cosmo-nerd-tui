@@ -114,7 +114,23 @@ and `e` renames it.
 | `save` | `s` | |
 | `fit` | `f` | fit the diagram in view |
 | `next_box`, `prev_box` | `n`, `N` | pick the next box, the one before |
-| `left` `right` `up` `down` | arrows | move the picked box |
+| `left` `right` `up` `down` | arrows | move the picked box; with nothing picked, the view |
+| `pan_left` `pan_right` `pan_up` `pan_down` | `shift`+arrows | move the view |
+| `zoom_in`, `zoom_out` | `=`, `-` | zoom (`ctrl`+wheel zooms at the pointer) |
+
+`enter` goes into the bar under the diagram, to ask an agent to change it.
+
+### `[keys.ask]`
+
+In the bar under a diagram, once you went in (`enter`, or a click). `esc`
+(`leave`) comes out; `quit` and `palette` work there too. `ctrl+a`,
+`ctrl+e`, `ctrl+w` and `ctrl+u` go to the start and the end, delete a
+word and what is before the cursor.
+
+| action | default | |
+|---|---|---|
+| `send` | `enter` | send the request where the bar sends |
+| `target`, `target_back` | `tab`, `shift+tab` | where it goes: a quick change by the default agent, a new session, a session that runs (a click on it lists them) |
 
 ### `[keys.sheet]`
 
@@ -173,14 +189,15 @@ A menu item's own letter (shown beside it) picks it too.
 
 The key hints in the status line, for each tab (`sessions`, `code`,
 `diagrams`, `screens`, `project`) and, once you went into a pane, for it
-(`chat`, `agent`, `editor`), in order. They show the keys you set, and a
+(`chat`, `agent`, `editor`, and `ask`: the bar under a diagram), in order. They show the keys you set, and a
 click on one does what its key does.
 
 `focus`, `leave`, `leave_normal`, `leave_pane`, `panels`, `menu`, `palette`, `interrupt`,
 `prefix`, `command`, `help`, `new`, `switch`, `view`, `send`, `newline`,
 `empty_tab`, `next_tab`, `pick`, `tabs`, `code`,
 `theme`, `layout`, `settings`, `quit`, `open_file`, `open`, `add`, `connect`,
-`rename`, `type`, `delete`, `arrange`, `undo`, `redo`, `save`, `fit`.
+`rename`, `type`, `delete`, `arrange`, `undo`, `redo`, `save`, `fit`, `ask`,
+`ask_send`, `ask_to`.
 
 What each hint says is the theme's: `[text.hint]` in a theme
 (`quit = "abort"`), see [themes.md](themes.md#text).

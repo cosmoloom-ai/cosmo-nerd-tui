@@ -221,6 +221,15 @@ pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
     ("diagram", "right", &["right"], "move the picked box"),
     ("diagram", "up", &["up"], "move the picked box"),
     ("diagram", "down", &["down"], "move the picked box"),
+    ("diagram", "pan_left", &["shift+left"], "move the view (the arrows too, with nothing picked)"),
+    ("diagram", "pan_right", &["shift+right"], "move the view"),
+    ("diagram", "pan_up", &["shift+up"], "move the view"),
+    ("diagram", "pan_down", &["shift+down"], "move the view"),
+    ("diagram", "zoom_in", &["="], "zoom in (ctrl+wheel too)"),
+    ("diagram", "zoom_out", &["-"], "zoom out"),
+    ("ask", "send", &["enter"], "send what is written to the agent"),
+    ("ask", "target", &["tab"], "where it goes: a quick change, a new session, a session that runs"),
+    ("ask", "target_back", &["shift+tab"], "where it goes: the one before"),
     ("sheet", "up", &["k", "up"], "Project, Settings: the row before"),
     ("sheet", "down", &["j", "down"], "the next row"),
     ("sheet", "in", &["l", "right"], "from the list on the left to its rows; a choice: the next value"),
@@ -254,7 +263,8 @@ pub const HINTS: &[(&str, &[&str])] = &[
     ("chat", &["send", "newline", "leave", "palette", "quit"]),
     ("agent", &["leave_pane", "palette"]),
     ("editor", &["leave_normal", "leave_pane", "next_tab", "palette", "quit"]),
-    ("diagrams", &["add", "connect", "rename", "type", "delete", "arrange", "undo", "save", "command"]),
+    ("diagrams", &["ask", "add", "connect", "rename", "type", "delete", "arrange", "undo", "save", "command"]),
+    ("ask", &["ask_send", "ask_to", "leave", "palette"]),
     ("screens", &["open", "pick", "menu", "tabs", "palette", "theme"]),
     ("project", &["tabs", "command", "settings", "theme", "quit"]),
 ];
@@ -298,6 +308,9 @@ pub const HINT_KEYS: &[(&str, &[&str])] = &[
     ("redo", &["diagram.redo"]),
     ("save", &["diagram.save"]),
     ("fit", &["diagram.fit"]),
+    ("ask", &["focus"]),
+    ("ask_send", &["ask.send"]),
+    ("ask_to", &["ask.target"]),
 ];
 
 /// The keys in use.
@@ -366,16 +379,16 @@ impl Keymap {
         set("", keys, &mut warn);
         for (section, v) in keys {
             if let Some(t) = v.as_table() {
-                if ["diagram", "sheet", "chat", "menu", "question"].contains(&section.as_str()) {
+                if ["diagram", "sheet", "chat", "ask", "menu", "question"].contains(&section.as_str()) {
                     set(section, t, &mut warn);
                 } else {
-                    warn.push(format!("keys.{section}: the sections are diagram, sheet, chat, menu and question"));
+                    warn.push(format!("keys.{section}: the sections are diagram, sheet, chat, ask, menu and question"));
                 }
             }
         }
         for (tab, list) in hints {
-            if !crate::theme::TAB_IDS.contains(&tab.as_str()) && !["chat", "agent", "editor"].contains(&tab.as_str()) {
-                warn.push(format!("hints.{tab} is not a tab ({}), chat, agent or editor", crate::theme::TAB_IDS.join(", ")));
+            if !crate::theme::TAB_IDS.contains(&tab.as_str()) && !["chat", "agent", "editor", "ask"].contains(&tab.as_str()) {
+                warn.push(format!("hints.{tab} is not a tab ({}), chat, agent, editor or ask", crate::theme::TAB_IDS.join(", ")));
                 continue;
             }
             for h in list {

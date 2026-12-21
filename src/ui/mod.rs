@@ -3,6 +3,7 @@
 //! they draw a [`model::Model`].
 //! [`snapshot`] turns a drawn screen into data a web page can show.
 
+pub mod ask;
 pub mod canvas;
 pub mod logos;
 pub mod layouts;

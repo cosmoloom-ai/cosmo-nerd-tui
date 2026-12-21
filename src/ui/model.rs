@@ -454,6 +454,10 @@ pub struct Model {
     pub project: super::sheet::Sheet,
     /// Settings, over everything while open.
     pub settings: Option<super::sheet::Sheet>,
+    /// The bar under a diagram for asking an agent to change it.
+    pub ask: super::ask::Ask,
+    /// The default agent's name (a quick change is its job).
+    pub ask_agent: String,
 }
 
 /// What the open tab's pane is: nothing that takes keys (Cosmo), or a
@@ -466,6 +470,8 @@ pub enum Focus {
     Editor,
     /// The session's chat: keys go to the box to write in.
     Chat,
+    /// The bar under a diagram: keys go to what is asked of an agent.
+    Ask,
 }
 
 /// A part of the Sessions and Code tabs the keys move in (outside the pane).
@@ -603,6 +609,8 @@ impl Model {
             still: false,
             project: demo_project(),
             settings: None,
+            ask: Default::default(),
+            ask_agent: "Claude Code".into(),
         };
         m.chat = Some(super::chat::demo());
         m.set_tab(tab);
@@ -689,6 +697,7 @@ impl Model {
             (true, Focus::Chat) => Some("chat"),
             (true, Focus::Agent) => Some("agent"),
             (true, Focus::Editor) => Some("editor"),
+            (true, Focus::Ask) => Some("ask"),
             _ => None,
         };
         self.hints = match inside {

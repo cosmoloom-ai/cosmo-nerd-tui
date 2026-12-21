@@ -878,7 +878,7 @@ impl App {
 
     /// The workspace and the default agent's settings, when one was picked
     /// (else Settings opens at the agents, to pick one).
-    fn agent_ready(&mut self) -> Option<(Workspace, cosmo_core::config::ProviderSettings)> {
+    pub(super) fn agent_ready(&mut self) -> Option<(Workspace, cosmo_core::config::ProviderSettings)> {
         let l = self.live.as_ref()?;
         match l.e.config.oneshot() {
             Ok(s) => Some((l.e.ws.clone(), s)),

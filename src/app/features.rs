@@ -609,6 +609,8 @@ impl App {
                 self.m.sel_diagram = n;
             }
             "palette-settings" => self.open_settings(Some(arg)),
+            // Where the diagram's bar sends, picked from its list.
+            "ask-to" => self.ask_to(arg),
             // A model picked from `/model`: "set-model RUN MODEL".
             "set-model" => {
                 if let Some((run, model)) = arg.split_once(' ') {

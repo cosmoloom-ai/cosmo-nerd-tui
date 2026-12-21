@@ -176,9 +176,23 @@ sessions list, the worktrees and the pane, the one that has the keys drawn
 in the accent; `j`/`k` move in it. `m` opens the picked one's menu, the one
 a right click opens: a session's, a worktree's (`enter` on a worktree
 does too), a screen's, a diagram box's. `:` opens the command line. On the
-diagram, drag boxes,
-scroll to zoom, right-click a box for its menu, `a` adds a box, `c` then a
-click connects, `x` deletes, `L` lays it out, `u` undoes.
+diagram, drag boxes, right-click a box for its menu, `a` adds a box, `c`
+then a click connects, `x` deletes, `L` lays it out, `u` undoes. As in
+the app, dragging an empty place (or with the middle button) and the
+wheel move the view (`shift` with the wheel: sideways), `ctrl` with the
+wheel zooms at the pointer; the arrows move the view too while nothing
+is picked, `shift`+arrows always, and `=` and `-` zoom.
+
+Under the diagram is the bar for asking an agent to change it, as in the
+app: `enter` (or a click) goes into it, `enter` sends, `tab` picks where
+it goes, `esc` comes out. A **quick change** has the default agent
+change the drawing at once: it lands as one step `u` takes back. **A new
+session** gets the request in an agent session of its own, in the
+checkout, and **a session that runs** gets it as a message; they edit
+the file, and the canvas reads it again when it changes (as it does for
+any change to the file while the diagram has no edits of its own to
+save). With a box or a line picked, the request is about it.
+`:ask <request>` sends from the command line.
 
 A diagram is drawn the way the desktop app draws it, in cells: the same
 shapes (databases, queues, people, classes with their compartments, tables
@@ -187,7 +201,7 @@ in their colours, and the edges along the desktop's routes with their
 labels, arrowheads and cardinalities. Straight lines are box-drawing lines
 that join where they meet; slants and curves are braille dots. A box shows
 as many of its lines as it has room for, and `…` says some are left out:
-zoom in (scroll) to read them all. The view opens at a size you can read,
+zoom in (`ctrl`+wheel or `=`) to read them all. The view opens at a size you can read,
 at the top left of a large diagram.
 
 ## Keys and commands

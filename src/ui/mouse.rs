@@ -48,12 +48,18 @@ pub enum Act {
     Sheet,
     /// A session's chat: the wheel scrolls it.
     Chat,
+    /// The bar under a diagram: a click goes into it.
+    Ask,
+    /// Where the bar sends: a click picks another place.
+    AskTarget,
+    /// The bar's send button.
+    AskSend,
 }
 
 impl Act {
     /// Lights up under the pointer.
     pub fn button(&self) -> bool {
-        !matches!(self, Act::Pane | Act::Canvas | Act::Away | Act::Sheet | Act::Chat)
+        !matches!(self, Act::Pane | Act::Canvas | Act::Away | Act::Sheet | Act::Chat | Act::Ask)
     }
 }
 

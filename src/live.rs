@@ -216,6 +216,7 @@ impl Live {
             m.say(Level::Info, said);
         }
         m.workspace = self.e.name();
+        m.ask_agent = self.e.config.default_agent.label().to_string();
         let now = cosmo_core::automations::schedule::local_time(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0));
         m.clock = now.rsplit(' ').next().unwrap_or_default().to_string();
         self.sessions(m, t);
@@ -317,6 +318,16 @@ impl Live {
         let current = self.diagram_keys.get(m.sel_diagram).cloned();
         self.diagram_keys = diagrams.iter().map(|(k, _)| k.clone()).collect();
         m.diagrams = diagrams.iter().map(|(_, d)| (d.title.clone(), Kind::from_id(&d.kind).map(|k| k.tag()).unwrap_or("?"))).collect();
+        // The open diagram changed in its file (an agent edited it): read
+        // again, as one undo step, unless it has changes of its own to save.
+        if let Some(doc) = m.doc.as_mut()
+            && !doc.dirty
+            && !doc.dragging()
+            && let Some((_, d)) = doc.key.as_ref().and_then(|k| diagrams.iter().find(|(key, _)| key == k))
+            && *d != doc.d
+        {
+            doc.replace(d.clone(), true);
+        }
         // The open diagram may have moved (a new one sorts in).
         let open = m.doc.as_ref().and_then(|d| d.key.clone()).or(current);
         m.sel_diagram = open.and_then(|k| self.diagram_keys.iter().position(|x| *x == k)).unwrap_or(m.sel_diagram).min(self.diagram_keys.len().saturating_sub(1));
@@ -471,7 +482,7 @@ impl Live {
                     ed.key(key);
                 }
             }
-            Focus::Cosmo | Focus::Chat => {}
+            Focus::Cosmo | Focus::Chat | Focus::Ask => {}
         }
     }
 
@@ -491,7 +502,7 @@ impl Live {
                     ed.paste(text);
                 }
             }
-            Focus::Cosmo | Focus::Chat => {}
+            Focus::Cosmo | Focus::Chat | Focus::Ask => {}
         }
     }
 
@@ -569,6 +580,8 @@ impl Live {
             Tab::Sessions if chat => Focus::Chat,
             Tab::Sessions if live_agent => Focus::Agent,
             Tab::Code if editor_up => Focus::Editor,
+            // The bar under the diagram: what is asked of an agent.
+            Tab::Diagrams if m.doc.is_some() => Focus::Ask,
             _ => Focus::Cosmo,
         };
         if m.focus == Focus::Cosmo {

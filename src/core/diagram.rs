@@ -351,6 +351,22 @@ impl Doc {
         true
     }
 
+    /// The drawing as an agent changed it: one undo step back to what it
+    /// was. `saved`: it is the file already (read from it), else it is
+    /// written soon.
+    pub fn replace(&mut self, d: Diagram, saved: bool) {
+        let missing = d.nodes.iter().any(|n| n.position.is_none());
+        let d = if missing { layout::place_missing(&d) } else { d };
+        self.undo.push(std::mem::replace(&mut self.d, d));
+        if self.undo.len() > UNDO {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+        self.dirty = !saved || missing;
+        self.linking = None;
+        self.forget_missing();
+    }
+
     fn forget_missing(&mut self) {
         let gone = match &self.pick {
             Pick::Node(id) => self.d.node(id).is_none(),
@@ -766,6 +782,24 @@ mod tests {
         let held = d.edge_paths();
         d.release();
         assert_eq!(d.edge_paths(), held);
+    }
+
+    #[test]
+    fn a_drawing_from_elsewhere_is_one_undo_step_and_gets_places() {
+        let mut d = doc();
+        let before = d.d.clone();
+        let mut next = d.d.clone();
+        next.nodes[0].label = "Renamed".into();
+        let mut added = next.nodes[0].clone();
+        added.id = "new-box".into();
+        added.position = None;
+        next.nodes.push(added);
+        d.replace(next, true);
+        assert_eq!(d.d.nodes[0].label, "Renamed");
+        assert!(d.d.nodes.iter().all(|n| n.position.is_some()), "a box without a place gets one");
+        assert!(d.dirty, "the places it got are to be saved");
+        assert!(d.undo());
+        assert_eq!(d.d, before);
     }
 
     #[test]

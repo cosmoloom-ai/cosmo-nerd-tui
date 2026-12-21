@@ -11,6 +11,7 @@ mod extras;
 mod features;
 mod sheets;
 mod crews;
+mod ask;
 
 pub use control::start as control_server;
 
@@ -197,6 +198,9 @@ pub struct App {
     quit: bool,
     /// A box on the canvas is being dragged.
     dragging: bool,
+    /// The diagram's view held by the mouse (an empty place, or the middle
+    /// button): where the pointer was.
+    panning: Option<(u16, u16)>,
     last_click: Option<(Instant, Act)>,
     /// The theme's files as last read (live reload).
     stamp: Vec<(PathBuf, Option<SystemTime>)>,
@@ -243,6 +247,7 @@ impl App {
             fitted: false,
             quit: false,
             dragging: false,
+            panning: None,
             last_click: None,
             watched: Instant::now(),
             shape: false,
@@ -272,8 +277,15 @@ impl App {
         let Some(l) = self.live.as_mut() else {
             // The preview: its sample chat can be gone into, as in the app.
             let chat = self.m.tab == Tab::Sessions && self.m.chat_on();
-            self.m.focus = if chat { Focus::Chat } else { Focus::Cosmo };
-            if !chat {
+            let ask = self.m.tab == Tab::Diagrams && self.m.doc.is_some();
+            self.m.focus = if chat {
+                Focus::Chat
+            } else if ask {
+                Focus::Ask
+            } else {
+                Focus::Cosmo
+            };
+            if !chat && !ask {
                 self.m.inside = false;
             }
             return;
@@ -320,6 +332,10 @@ impl App {
                 if self.chat_key(&ev) {
                     return;
                 }
+            } else if self.m.focus == Focus::Ask {
+                if self.ask_key(&ev) {
+                    return;
+                }
             } else if let Some(l) = self.live.as_mut() {
                 if self.m.focus == Focus::Editor && l.editor_mode(&self.m).is_some_and(|(mode, waiting)| mode == "n" && !waiting) {
                     // Neovim's Normal mode: nobody is typing. Esc leaves; the
@@ -355,6 +371,10 @@ impl App {
         }
         if self.m.focus == Focus::Chat {
             self.chat_paste(text);
+            return;
+        }
+        if self.m.focus == Focus::Ask {
+            self.m.ask.insert(text);
             return;
         }
         if let Some(l) = self.live.as_mut() {
@@ -849,10 +869,16 @@ impl App {
                     None => self.m.say(Level::Info, "pick a box first"),
                 }
             }
-            "left" => _ = d.nudge(-1, 0),
-            "right" => _ = d.nudge(1, 0),
-            "up" => _ = d.nudge(0, -1),
-            "down" => _ = d.nudge(0, 1),
+            // The picked box moves; with nothing picked, the view.
+            "left" if !d.nudge(-1, 0) => d.view.pan(-PAN_COLS, 0),
+            "right" if !d.nudge(1, 0) => d.view.pan(PAN_COLS, 0),
+            "up" if !d.nudge(0, -1) => d.view.pan(0, -PAN_ROWS),
+            "down" if !d.nudge(0, 1) => d.view.pan(0, PAN_ROWS),
+            "pan_left" => d.view.pan(-PAN_COLS, 0),
+            "pan_right" => d.view.pan(PAN_COLS, 0),
+            "pan_up" => d.view.pan(0, -PAN_ROWS),
+            "pan_down" => d.view.pan(0, PAN_ROWS),
+            "zoom_in" | "zoom_out" => d.view.zoom(if a == "zoom_in" { ZOOM } else { 1. / ZOOM }, c.width as i32 / 2, c.height as i32 / 2),
             _ => {}
         }
     }
@@ -930,6 +956,9 @@ impl App {
             Ok(c) => c,
             Err(e) => return self.m.say(Level::Err, e),
         };
+        if let C::Ask(text) = cmd {
+            return self.ask_command(text);
+        }
         let cmd = match self.live_command(cmd, line) {
             Some(c) => c,
             None => return,
@@ -1361,6 +1390,20 @@ impl App {
                     _ => {}
                 }
             }
+            MouseEventKind::Down(MouseButton::Middle) if matches!(hit, Some(Act::Canvas)) => self.panning = Some((x, y)),
+            MouseEventKind::Drag(MouseButton::Left | MouseButton::Middle) if self.panning.is_some() => {
+                if let (Some((px, py)), Some(d)) = (self.panning, self.m.doc.as_mut()) {
+                    // The drawing follows the pointer.
+                    d.view.pan(px as i32 - x as i32, py as i32 - y as i32);
+                }
+                self.panning = Some((x, y));
+            }
+            MouseEventKind::Up(_) if self.panning.is_some() => self.panning = None,
+            MouseEventKind::ScrollLeft | MouseEventKind::ScrollRight if matches!(hit, Some(Act::Canvas)) => {
+                if let Some(d) = self.m.doc.as_mut() {
+                    d.view.pan(if ev.kind == MouseEventKind::ScrollLeft { -PAN_COLS } else { PAN_COLS }, 0);
+                }
+            }
             MouseEventKind::Drag(MouseButton::Left) if self.dragging => {
                 let (col, row) = self.canvas_at(x, y);
                 if let Some(d) = self.m.doc.as_mut() {
@@ -1388,10 +1431,19 @@ impl App {
                     }
                     Some(Act::Diagram(_)) => self.m.sel_diagram = (self.m.sel_diagram as isize + by).clamp(0, self.m.diagrams.len() as isize - 1) as usize,
                     Some(Act::Screen(_)) => self.m.sel_screen = (self.m.sel_screen as isize + by).clamp(0, self.m.screens.len() as isize - 1) as usize,
+                    // As in the app: the wheel moves the view (sideways with
+                    // shift), ctrl (or alt) with it zooms at the pointer.
                     Some(Act::Canvas) => {
                         let (col, row) = self.canvas_at(x, y);
+                        let m = ev.modifiers;
                         if let Some(d) = self.m.doc.as_mut() {
-                            d.view.zoom(if up { 1.15 } else { 1. / 1.15 }, col, row);
+                            if m.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
+                                d.view.zoom(if up { ZOOM } else { 1. / ZOOM }, col, row);
+                            } else if m.contains(KeyModifiers::SHIFT) {
+                                d.view.pan(by as i32 * PAN_COLS, 0);
+                            } else {
+                                d.view.pan(0, by as i32 * PAN_ROWS);
+                            }
                         }
                     }
                     _ => {}
@@ -1490,19 +1542,38 @@ impl App {
                 }
             }
             Act::Canvas => {
+                // The keys are the diagram's again (out of the bar).
+                if self.m.inside {
+                    self.m.leave();
+                }
                 let (col, row) = self.canvas_at(x, y);
                 if let Some(d) = self.m.doc.as_mut() {
-                    d.press(col, row);
-                    self.dragging = true;
+                    if d.linking.is_none() && d.node_at(col, row).is_none() && d.edge_at(col, row).is_none() {
+                        // Nothing there: nothing picked, and a drag moves the view.
+                        d.pick = ui::model::Pick::None;
+                        self.panning = Some((x, y));
+                    } else {
+                        d.press(col, row);
+                        self.dragging = true;
+                    }
                 }
             }
             // In the app, the program in the pane gets the click.
             // A click in the chat goes into it (as Enter).
             Act::Chat => _ = self.m.enter(),
+            Act::Ask => _ = self.m.enter(),
+            Act::AskTarget => self.ask_target_menu(Some((x, y))),
+            Act::AskSend => self.ask_send(),
             Act::Pane | Act::Answer(_) | Act::Complete(_) | Act::Item(_) | Act::Away | Act::Sheet => {}
         }
     }
 }
+
+/// How far a key or the wheel moves the diagram's view, and how much a
+/// step zooms.
+const PAN_COLS: i32 = 6;
+const PAN_ROWS: i32 = 2;
+const ZOOM: f32 = 1.15;
 
 /// Why a theme could not be read, in one line: for a TOML mistake, where
 /// it is and what is wrong.

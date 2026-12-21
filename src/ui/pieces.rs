@@ -55,7 +55,7 @@ pub const PIECES: &[Piece] = &[
     Piece { name: "main", about: "the open tab: the session's chat or terminal, editor, diagram, screens or project", opts: &[("chat", "terminal: the chat for agents Cosmo reads (on)"), ("cursor", "terminal: the agent's cursor"), ("wrap", "terminal: wrap long lines"), ("inspector", "diagram: the inspector beside the canvas")], panel: None, inline: false },
     Piece { name: "terminal", about: "the selected session: its chat, or the agent's own screen", opts: &[("chat", "the chat for agents Cosmo reads (on; off: always the agent's screen)"), ("cursor", "the agent's blinking cursor (on)"), ("wrap", "wrap long lines (off)")], panel: Some(("{agent} · {title}", "terminal", true)), inline: false },
     Piece { name: "editor", about: "Neovim, in the selected worktree", opts: NO, panel: Some(("Neovim · {code_branch} · {file}", "neovim", true)), inline: false },
-    Piece { name: "diagram", about: "the open diagram: drag boxes, right click, scroll to zoom", opts: &[("inspector", "what is picked, and add buttons, beside it when wide enough (on)")], panel: Some(("{diagram} · {kind}", "diagram", true)), inline: false },
+    Piece { name: "diagram", about: "the open diagram: drag boxes, right click, drag the empty or scroll to move it, ctrl+scroll to zoom, and the bar to ask an agent", opts: &[("inspector", "what is picked, and add buttons, beside it when wide enough (on)")], panel: Some(("{diagram} · {kind}", "diagram", true)), inline: false },
     Piece { name: "screens", about: "the screens, opened in your browser", opts: NO, panel: Some(("Screens", "screen", true)), inline: false },
     Piece { name: "project", about: "the project: the plan, API contracts, memory, skills, notes", opts: NO, panel: Some(("Project", "project", true)), inline: false },
     Piece { name: "sessions", about: "every session, two lines each", opts: NO, panel: Some(("Sessions {count}", "session", false)), inline: false },
@@ -248,6 +248,7 @@ pub fn mode(t: &Theme, m: &Model) -> String {
         (true, Focus::Chat) => t.text("mode.chat"),
         (true, Focus::Agent) => t.text("mode.agent"),
         (true, Focus::Editor) => t.text("mode.nvim"),
+        (true, Focus::Ask) => t.text("mode.ask"),
         _ => t.text(&format!("mode.{}", super::tree::tab_id(m.tab))),
     }
 }
@@ -982,6 +983,7 @@ fn diagram(t: &Theme, m: &Model, n: &Node, inner: Rect, buf: &mut Buffer) {
     canvas::draw(t, doc, canvas_area, buf, m.anim());
     m.canvas.set(canvas_area);
     m.hits.add(canvas_area, Act::Canvas);
+    super::ask::draw(t, m, canvas_area, buf);
     if side.width == 0 {
         return;
     }
@@ -1022,7 +1024,7 @@ fn diagram(t: &Theme, m: &Model, n: &Node, inner: Rect, buf: &mut Buffer) {
     }
     lines.push(Line::from(""));
     lines.push(Line::styled(t.title(&t.text("inspector.mouse")), fg(t, "dim").add_modifier(Modifier::BOLD)));
-    for k in ["inspector.drag", "inspector.menu", "inspector.zoom"] {
+    for k in ["inspector.drag", "inspector.menu", "inspector.zoom", "inspector.zoom_keys"] {
         lines.push(Line::styled(t.text(k), fg(t, "faint")));
     }
     Paragraph::new(lines).render(text_area, buf);

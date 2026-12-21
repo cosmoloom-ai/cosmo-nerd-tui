@@ -4,8 +4,12 @@
 //! added, renamed, connected and deleted here; the UI only draws.
 
 use cosmo_core::diagrams::layout::{self, Rect};
+use cosmo_core::diagrams::scene::{self, EdgeStyle, Prim, Scene};
 use cosmo_core::diagrams::{self, Diagram, Edge, Kind, Node, Pos};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 
 /// Most undo steps kept.
 const UNDO: usize = 100;
@@ -51,6 +55,9 @@ impl CellRect {
 impl View {
     pub const MIN_SCALE: f32 = 3.;
     pub const MAX_SCALE: f32 = 40.;
+    /// The most a diagram is zoomed out to fit when opened: past this a
+    /// card's title no longer fits its box (zooming out goes further).
+    pub const READABLE: f32 = 8.;
 
     pub fn row_px(&self) -> f32 {
         self.scale * 2.
@@ -72,16 +79,26 @@ impl View {
         CellRect { x, y, w, h }
     }
 
-    /// The whole of `extent` in `cols × rows`, centred, at a scale in range.
+    /// `extent` in `cols × rows`: all of it, centred, when it can be read
+    /// so; else at the most a card can still be read, from its top left.
     pub fn fit(extent: &Rect, cols: u16, rows: u16) -> View {
         let (cols, rows) = (cols.max(10) as f32, rows.max(5) as f32);
         let margin = 2.;
         let sx = extent.w.max(1.) / (cols - margin * 2.).max(1.);
         let sy = extent.h.max(1.) / ((rows - margin * 2.).max(1.) * 2.);
-        let scale = sx.max(sy).clamp(Self::MIN_SCALE, Self::MAX_SCALE);
-        let ox = extent.x + extent.w / 2. - cols / 2. * scale;
-        let oy = extent.y + extent.h / 2. - rows / 2. * scale * 2.;
+        let all = sx.max(sy);
+        let scale = all.clamp(Self::MIN_SCALE, Self::READABLE);
+        let (mut ox, mut oy) = (extent.x + extent.w / 2. - cols / 2. * scale, extent.y + extent.h / 2. - rows / 2. * scale * 2.);
+        if all > Self::READABLE {
+            ox = extent.x - margin * scale;
+            oy = extent.y - margin * scale * 2.;
+        }
         View { ox, oy, scale }
+    }
+
+    /// The cell a drawing point falls in.
+    pub fn cell_of(self, x: f32, y: f32) -> (i32, i32) {
+        (((x - self.ox) / self.scale).floor() as i32, ((y - self.oy) / self.row_px()).floor() as i32)
     }
 
     /// Zoom by `factor` keeping the drawing point under (`col`, `row`) still.
@@ -129,6 +146,40 @@ pub struct Doc {
     undo: Vec<Diagram>,
     redo: Vec<Diagram>,
     drag: Option<Drag>,
+    art: RefCell<Art>,
+}
+
+/// The desktop app's drawing of the open diagram ([`scene::build`]), made
+/// again only when the diagram changed: the whole scene (its edge routes
+/// and label places) and, per node, the node alone at the origin (its
+/// shapes, text and icon), kept while only its place changes.
+#[derive(Default)]
+struct Art {
+    key: u64,
+    scene: Option<Rc<Scene>>,
+    nodes: HashMap<String, (u64, Rc<NodeArt>)>,
+}
+
+/// A node as the desktop draws it, its box's top left at (0, 0).
+pub struct NodeArt {
+    pub prims: Vec<Prim>,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// An edge in cells: the desktop's route on the cell grid, how it is
+/// drawn (heads, dashes, colour) and its label's cell.
+pub struct EdgeCells {
+    pub id: String,
+    pub path: Vec<(i32, i32)>,
+    pub style: EdgeStyle,
+    pub label: Option<((i32, i32), String, i32)>,
+}
+
+fn hash_of<T: serde::Serialize>(v: &T) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    serde_json::to_vec(v).unwrap_or_default().hash(&mut h);
+    h.finish()
 }
 
 impl Doc {
@@ -136,7 +187,7 @@ impl Doc {
     pub fn new(key: Option<String>, d: Diagram) -> Doc {
         let missing = d.nodes.iter().any(|n| n.position.is_none());
         let d = if missing { layout::place_missing(&d) } else { d };
-        Doc { key, d, view: View::default(), pick: Pick::None, linking: None, dirty: missing, undo: vec![], redo: vec![], drag: None }
+        Doc { key, d, view: View::default(), pick: Pick::None, linking: None, dirty: missing, undo: vec![], redo: vec![], drag: None, art: RefCell::default() }
     }
 
     /// A new diagram of `kind` (two connected boxes; a free canvas starts empty).
@@ -153,17 +204,110 @@ impl Doc {
 
     /// Fit the drawing in `cols × rows`.
     pub fn fit(&mut self, cols: u16, rows: u16) {
-        self.view = View::fit(&layout::extent(&self.d), cols, rows);
+        // What is drawn: a sequence diagram places its participants itself.
+        let e = self.scene().extent;
+        let e = if e.w > 0. && e.h > 0. { e } else { layout::extent(&self.d) };
+        self.view = View::fit(&e, cols, rows);
     }
 
     pub fn node_cells(&self, n: &Node) -> CellRect {
+        // A sequence diagram places its participants itself.
+        if self.kind() == Kind::UmlSequence
+            && let Some(r) = self.scene().box_of(&n.id)
+        {
+            return self.view.cells(&r);
+        }
         self.view.cells(&layout::box_of(n))
+    }
+
+    /// The desktop's drawing of the diagram. Routed around the boxes while
+    /// one is dragged too (the desktop draws straight lines then): only the
+    /// edges the moved box is in the way of change, and nothing jumps when
+    /// it is let go. A few milliseconds on a large diagram.
+    pub fn scene(&self) -> Rc<Scene> {
+        let key = hash_of(&self.d);
+        let mut art = self.art.borrow_mut();
+        if art.key != key || art.scene.is_none() {
+            let none = |_: &Node| None;
+            let s = scene::build(&self.d, &scene::Opts { fast: false, pack_icon: &none });
+            art.scene = Some(Rc::new(s));
+            art.key = key;
+        }
+        art.scene.clone().unwrap_or_default()
+    }
+
+    /// A node as the desktop draws it, at the origin.
+    pub fn node_art(&self, n: &Node) -> Rc<NodeArt> {
+        let mut at0 = n.clone();
+        at0.position = Some(Pos { x: 0., y: 0. });
+        let key = hash_of(&at0);
+        let mut art = self.art.borrow_mut();
+        if let Some((k, a)) = art.nodes.get(&n.id)
+            && *k == key
+        {
+            return a.clone();
+        }
+        let b = layout::box_of(&at0);
+        let one = Diagram { nodes: vec![at0], edges: vec![], ..self.d.clone() };
+        let none = |_: &Node| None;
+        let s = scene::build(&one, &scene::Opts { fast: true, pack_icon: &none });
+        let a = Rc::new(NodeArt { prims: s.items, w: b.w, h: b.h });
+        art.nodes.insert(n.id.clone(), (key, a.clone()));
+        a
+    }
+
+    /// Every edge on the cell grid along the desktop's route: from just
+    /// outside its source box to just outside its target box.
+    pub fn edge_cells(&self) -> Vec<EdgeCells> {
+        let s = self.scene();
+        let v = self.view;
+        let rect = |id: &str| self.d.node(id).map(|n| self.node_cells(n));
+        let mut out = vec![];
+        for (e, rt) in self.d.edges.iter().zip(&s.routes) {
+            let (Some(a), Some(b)) = (rect(&e.source), rect(&e.target)) else { continue };
+            let pts: Vec<(f32, f32)> = if rt.curve && rt.pts.len() == 4 {
+                (0..=16).map(|i| bezier(&rt.pts, i as f32 / 16.)).collect()
+            } else {
+                rt.pts.clone()
+            };
+            // A run that rounding moved one cell off the one before goes on
+            // in line with it (no one-cell jogs).
+            let mut cells: Vec<(i32, i32)> = pts.iter().map(|p| v.cell_of(p.0, p.1)).collect();
+            for i in 1..cells.len() {
+                let (a, b) = (cells[i - 1], cells[i]);
+                if (b.0 - a.0).abs() == 1 && (b.1 - a.1).abs() >= 2 {
+                    cells[i].0 = a.0;
+                } else if (b.1 - a.1).abs() == 1 && (b.0 - a.0).abs() >= 2 {
+                    cells[i].1 = a.1;
+                }
+            }
+            let mut path = vec![];
+            for w in cells.windows(2) {
+                line(&mut path, w[0], w[1]);
+            }
+            path.dedup();
+            attach(&mut path, &a, &b);
+            if path.is_empty() {
+                continue;
+            }
+            let style = scene::edge_style(&self.d, e, None);
+            let text = rt.label.clone().or_else(|| style.label.clone()).filter(|l| !l.trim().is_empty());
+            let label = match (text, rt.label_at) {
+                (Some(t), Some(at)) => Some((v.cell_of(at.0, at.1), t.replace('\n', " "), ((rt.label_size.0 / v.scale).round() as i32).max(16))),
+                (Some(t), None) => Some((path[path.len() / 2], t, 18)),
+                _ => None,
+            };
+            out.push(EdgeCells { id: e.id.clone(), path, style, label });
+        }
+        out
     }
 
     /// Nodes in drawing order: frames (containers) first, so boxes sit on them.
     pub fn draw_order(&self) -> Vec<&Node> {
+        // Frames under boxes; the picked one (the one dragged) over the rest.
+        let picked = |n: &Node| matches!(&self.pick, Pick::Node(id) if *id == n.id);
         let mut v: Vec<&Node> = self.d.nodes.iter().collect();
-        v.sort_by_key(|n| !diagrams::is_container(n));
+        v.sort_by_key(|n| (!diagrams::is_container(n), picked(n)));
         v
     }
 
@@ -177,21 +321,9 @@ impl Doc {
         self.edge_paths().into_iter().find(|(_, p)| on_path(p, col, row)).map(|(id, _)| id)
     }
 
-    /// Every edge's path in cells, routed around the other boxes and, where
-    /// it can, beside the edges routed before it.
+    /// Every edge's path in cells (as drawn: [`Doc::edge_cells`]).
     pub fn edge_paths(&self) -> Vec<(String, Vec<(i32, i32)>)> {
-        let rects: HashMap<&str, (CellRect, bool)> = self.d.nodes.iter().map(|n| (n.id.as_str(), (self.node_cells(n), diagrams::is_container(n)))).collect();
-        let mut used = HashSet::new();
-        let mut out = vec![];
-        for e in &self.d.edges {
-            let (Some(&(a, _)), Some(&(b, _))) = (rects.get(e.source.as_str()), rects.get(e.target.as_str())) else { continue };
-            // Frames are not in the way: edges go into them.
-            let obstacles: Vec<CellRect> = rects.iter().filter(|(id, (_, frame))| !frame && **id != e.source && **id != e.target).map(|(_, (r, _))| *r).collect();
-            let path = route(&a, &b, &obstacles, &used);
-            used.extend(path.iter().copied());
-            out.push((e.id.clone(), path));
-        }
-        out
+        self.edge_cells().into_iter().map(|e| (e.id, e.path)).collect()
     }
 
     fn checkpoint(&mut self) {
@@ -474,127 +606,6 @@ fn snap(v: f32) -> f32 {
     (v / SNAP).round() * SNAP
 }
 
-/// An orthogonal path from box `a` to box `b`: the cheapest of a few
-/// shapes (straight-ish Z bends, L corners) and ports along each side.
-/// Crossing a box costs most, then running along an edge already drawn
-/// (`used`), then bends, then length.
-pub fn route(a: &CellRect, b: &CellRect, obstacles: &[CellRect], used: &HashSet<(i32, i32)>) -> Vec<(i32, i32)> {
-    let mut best: Option<(i32, Vec<(i32, i32)>)> = None;
-    for pts in candidates(a, b, obstacles) {
-        let mut path = vec![];
-        for w in pts.windows(2) {
-            line(&mut path, w[0], w[1]);
-        }
-        path.dedup();
-        if path.is_empty() || path.iter().any(|&(x, y)| a.contains(x, y) || b.contains(x, y)) {
-            continue;
-        }
-        let blocked = path.iter().filter(|&&(x, y)| obstacles.iter().any(|o| o.contains(x, y))).count() as i32;
-        let shared = path.iter().filter(|c| used.contains(c)).count() as i32;
-        let cost = blocked * 60 + shared * 8 + (pts.len() as i32 - 2) * 3 + path.len() as i32;
-        if best.as_ref().is_none_or(|(c, _)| cost < *c) {
-            best = Some((cost, path));
-        }
-    }
-    best.map(|(_, p)| p).unwrap_or_else(|| {
-        let mut p = vec![];
-        line(&mut p, a.center(), b.center());
-        p
-    })
-}
-
-/// Corner points of the shapes worth trying.
-fn candidates(a: &CellRect, b: &CellRect, obstacles: &[CellRect]) -> Vec<Vec<(i32, i32)>> {
-    let mut out = vec![];
-    // Ports: the side's middle, then a step or two either way.
-    let rows = |r: &CellRect| -> Vec<i32> { port_offsets(r.h).into_iter().map(|o| r.y + r.h / 2 + o).collect() };
-    let cols = |r: &CellRect| -> Vec<i32> { port_offsets(r.w).into_iter().map(|o| r.x + r.w / 2 + o).collect() };
-    let right = b.x > a.x + a.w;
-    let left = b.x + b.w < a.x;
-    let below = b.y > a.y + a.h;
-    let above = b.y + b.h < a.y;
-    // Side to side, one vertical jog.
-    if right || left {
-        let (sx, tx) = if right { (a.x + a.w, b.x - 1) } else { (a.x - 1, b.x + b.w) };
-        for ay in rows(a) {
-            for by in rows(b) {
-                for f in [2, 1, 3] {
-                    let mid = sx + (tx - sx) * f / 4;
-                    out.push(vec![(sx, ay), (mid, ay), (mid, by), (tx, by)]);
-                }
-            }
-        }
-    }
-    // Top to bottom, one horizontal jog.
-    if below || above {
-        let (sy, ty) = if below { (a.y + a.h, b.y - 1) } else { (a.y - 1, b.y + b.h) };
-        for ax in cols(a) {
-            for bx in cols(b) {
-                for f in [2, 1, 3] {
-                    let mid = sy + (ty - sy) * f / 4;
-                    out.push(vec![(ax, sy), (ax, mid), (bx, mid), (bx, ty)]);
-                }
-            }
-        }
-    }
-    // Corners: out of a side, into the top or bottom (and the other way).
-    if (right || left) && (below || above) {
-        let sx = if right { a.x + a.w } else { a.x - 1 };
-        let ty = if below { b.y - 1 } else { b.y + b.h };
-        for ay in rows(a) {
-            for bx in cols(b) {
-                out.push(vec![(sx, ay), (bx, ay), (bx, ty)]);
-            }
-        }
-        let sy = if below { a.y + a.h } else { a.y - 1 };
-        let tx = if right { b.x - 1 } else { b.x + b.w };
-        for ax in cols(a) {
-            for by in rows(b) {
-                out.push(vec![(ax, sy), (ax, by), (tx, by)]);
-            }
-        }
-    }
-    // Detours: out of a side, along a lane just past a box in the way, and
-    // back in.
-    let mut lanes_y: Vec<i32> = vec![a.y.min(b.y) - 2, (a.y + a.h).max(b.y + b.h) + 1];
-    let mut lanes_x: Vec<i32> = vec![a.x.min(b.x) - 3, (a.x + a.w).max(b.x + b.w) + 2];
-    for o in obstacles {
-        lanes_y.extend([o.y - 1, o.y + o.h]);
-        lanes_x.extend([o.x - 2, o.x + o.w + 1]);
-    }
-    if right || left {
-        let (sx, tx, step) = if right { (a.x + a.w, b.x - 1, 1) } else { (a.x - 1, b.x + b.w, -1) };
-        let (ay, by) = (a.y + a.h / 2, b.y + b.h / 2);
-        for &ly in &lanes_y {
-            out.push(vec![(sx, ay), (sx + step, ay), (sx + step, ly), (tx - step, ly), (tx - step, by), (tx, by)]);
-        }
-    }
-    if below || above {
-        let (sy, ty, step) = if below { (a.y + a.h, b.y - 1, 1) } else { (a.y - 1, b.y + b.h, -1) };
-        let (ax, bx) = (a.x + a.w / 2, b.x + b.w / 2);
-        for &lx in &lanes_x {
-            out.push(vec![(ax, sy), (ax, sy + step), (lx, sy + step), (lx, ty - step), (bx, ty - step), (bx, ty)]);
-        }
-    }
-    // Over or under both, for boxes side by side.
-    for (ly, top) in [(a.y.min(b.y) - 2, true), ((a.y + a.h).max(b.y + b.h) + 1, false)] {
-        let (sa, sb) = if top { (a.y - 1, b.y - 1) } else { (a.y + a.h, b.y + b.h) };
-        out.push(vec![(a.x + a.w / 2, sa), (a.x + a.w / 2, ly), (b.x + b.w / 2, ly), (b.x + b.w / 2, sb)]);
-    }
-    out
-}
-
-/// Offsets from a side's middle that stay off its corners.
-fn port_offsets(len: i32) -> Vec<i32> {
-    let room = (len - 2) / 2 - 1;
-    let mut v = vec![0];
-    for k in 1..=room.clamp(0, 2) {
-        v.push(-k);
-        v.push(k);
-    }
-    v
-}
-
 /// The cells from `a` to `b`: across first, then down (one bend when they
 /// are not in line).
 fn line(out: &mut Vec<(i32, i32)>, a: (i32, i32), b: (i32, i32)) {
@@ -608,6 +619,49 @@ fn line(out: &mut Vec<(i32, i32)>, a: (i32, i32), b: (i32, i32)) {
         p.1 += (b.1 - p.1).signum();
         out.push(p);
     }
+}
+
+/// A point of a cubic Bézier `[p0, c1, c2, p3]`.
+fn bezier(p: &[(f32, f32)], t: f32) -> (f32, f32) {
+    let u = 1. - t;
+    let (a, b, c, d) = (u * u * u, 3. * u * u * t, 3. * u * t * t, t * t * t);
+    (a * p[0].0 + b * p[1].0 + c * p[2].0 + d * p[3].0, a * p[0].1 + b * p[1].1 + c * p[2].1 + d * p[3].1)
+}
+
+/// A route on the cell grid made to meet its boxes: no cell inside
+/// either, and its ends next to them (rounding may leave a cell between).
+fn attach(path: &mut Vec<(i32, i32)>, a: &CellRect, b: &CellRect) {
+    let inside = |r: &CellRect, p: (i32, i32)| r.contains(p.0, p.1);
+    let start = path.iter().position(|&p| !inside(a, p)).unwrap_or(path.len());
+    path.drain(..start);
+    while path.last().is_some_and(|&p| inside(b, p)) {
+        path.pop();
+    }
+    if path.is_empty() {
+        return;
+    }
+    let next_to = |r: &CellRect, (x, y): (i32, i32)| !inside(r, (x, y)) && ((x >= r.x && x < r.x + r.w && (y == r.y - 1 || y == r.y + r.h)) || (y >= r.y && y < r.y + r.h && (x == r.x - 1 || x == r.x + r.w)));
+    // Grow an end towards its box, the way the path goes there.
+    let grow = |path: &mut Vec<(i32, i32)>, r: &CellRect, at_start: bool| {
+        for _ in 0..2 {
+            let n = path.len();
+            let end = if at_start { path[0] } else { path[n - 1] };
+            if next_to(r, end) {
+                return;
+            }
+            let toward = |c: i32, lo: i32, hi: i32| if c < lo { 1 } else if c >= hi { -1 } else { 0 };
+            let (dx, dy) = (toward(end.0, r.x, r.x + r.w), toward(end.1, r.y, r.y + r.h));
+            // One axis at a time: the one still off the box.
+            let step = if dx != 0 && (dy == 0 || (end.1 >= r.y && end.1 < r.y + r.h)) { (dx, 0) } else { (0, dy) };
+            let p = (end.0 + step.0, end.1 + step.1);
+            if step == (0, 0) || inside(r, p) {
+                return;
+            }
+            if at_start { path.insert(0, p) } else { path.push(p) }
+        }
+    };
+    grow(path, a, true);
+    grow(path, b, false);
 }
 
 fn on_path(p: &[(i32, i32)], col: i32, row: i32) -> bool {
@@ -684,6 +738,37 @@ mod tests {
     }
 
     #[test]
+    fn edges_take_the_same_way_every_frame() {
+        // A grid of boxes and edges across it: many detours of equal cost.
+        let mut d = doc();
+        d.d.nodes.clear();
+        d.d.edges.clear();
+        let mut ids = vec![];
+        for i in 0..9 {
+            ids.push(d.add_node("container", &format!("box {i}"), 2 + (i % 3) * 22, 2 + (i / 3) * 8));
+        }
+        for (a, b) in [(0, 8), (2, 6), (1, 7), (3, 5), (0, 5), (6, 2)] {
+            d.connect(&ids[a], &ids[b]);
+        }
+        let first = d.edge_paths();
+        for _ in 0..30 {
+            assert_eq!(d.edge_paths(), first);
+        }
+    }
+
+    #[test]
+    fn letting_go_of_a_box_leaves_the_edges_as_they_were_while_dragged() {
+        let mut d = doc();
+        let n = d.d.nodes[0].clone();
+        let (c, r) = d.node_cells(&n).center();
+        d.press(c, r);
+        d.drag_to(c + 6, r + 2);
+        let held = d.edge_paths();
+        d.release();
+        assert_eq!(d.edge_paths(), held);
+    }
+
+    #[test]
     fn linking_mode_connects_on_the_next_press() {
         let mut d = doc();
         let (a, b) = (d.d.nodes[0].clone(), d.d.nodes[1].clone());
@@ -693,27 +778,6 @@ mod tests {
         d.press(c, r);
         assert!(d.d.edges.iter().any(|e| e.source == b.id && e.target == a.id));
         assert!(d.linking.is_none());
-    }
-
-    #[test]
-    fn routes_reach_the_boxes_and_go_around_others() {
-        let touches = |r: &CellRect, (x, y): (i32, i32)| !r.contains(x, y) && (x >= r.x - 1 && x <= r.x + r.w && y >= r.y - 1 && y <= r.y + r.h);
-        let contiguous = |p: &[(i32, i32)]| p.windows(2).all(|w| (w[0].0 - w[1].0).abs() + (w[0].1 - w[1].1).abs() == 1);
-        let a = CellRect { x: 0, y: 0, w: 10, h: 4 };
-        let b = CellRect { x: 30, y: 0, w: 10, h: 4 };
-        let p = route(&a, &b, &[], &HashSet::new());
-        assert!(touches(&a, p[0]) && touches(&b, *p.last().unwrap()) && contiguous(&p), "{p:?}");
-        assert!(p.iter().all(|c| c.1 == 2), "side by side: a straight line, {p:?}");
-        // A box in between: the path goes around it.
-        let wall = CellRect { x: 15, y: -2, w: 6, h: 8 };
-        let p = route(&a, &b, &[wall], &HashSet::new());
-        assert!(contiguous(&p) && !p.iter().any(|&(x, y)| wall.contains(x, y)), "{p:?}");
-        // A second edge between the same sides keeps off the first (when
-        // the sides are long enough for two ports).
-        let (a, b) = (CellRect { h: 8, ..a }, CellRect { h: 8, ..b });
-        let first: HashSet<(i32, i32)> = route(&a, &b, &[], &HashSet::new()).into_iter().collect();
-        let p = route(&a, &b, &[], &first);
-        assert!(p.iter().filter(|c| first.contains(c)).count() < p.len() / 2, "{p:?}");
     }
 
     #[test]

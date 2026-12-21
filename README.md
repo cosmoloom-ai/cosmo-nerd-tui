@@ -180,6 +180,16 @@ diagram, drag boxes,
 scroll to zoom, right-click a box for its menu, `a` adds a box, `c` then a
 click connects, `x` deletes, `L` lays it out, `u` undoes.
 
+A diagram is drawn the way the desktop app draws it, in cells: the same
+shapes (databases, queues, people, classes with their compartments, tables
+with their keys, decisions, notes, frames), the technology logos and icons
+in their colours, and the edges along the desktop's routes with their
+labels, arrowheads and cardinalities. Straight lines are box-drawing lines
+that join where they meet; slants and curves are braille dots. A box shows
+as many of its lines as it has room for, and `…` says some are left out:
+zoom in (scroll) to read them all. The view opens at a size you can read,
+at the top left of a large diagram.
+
 ## Keys and commands
 
 Moving between the tabs, every key is Cosmo's. `enter` goes into the
@@ -265,8 +275,9 @@ to it over its `--listen` socket: `:e` opens a file at its line, and
 leaving warns about unsaved buffers. Set `editor` in `config.toml` for
 another `nvim` than the one on PATH.
 
-A Nerd Font in your terminal gets the icons; themes with `icons = "unicode"`
-or `"ascii"` need none.
+A Nerd Font in your terminal gets the icons and the diagrams' logos;
+themes with `icons = "unicode"` or `"ascii"` need none (their diagrams
+leave the logos out).
 
 ## Building
 

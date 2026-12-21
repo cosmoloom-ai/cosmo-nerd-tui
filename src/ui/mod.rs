@@ -4,6 +4,7 @@
 //! [`snapshot`] turns a drawn screen into data a web page can show.
 
 pub mod canvas;
+pub mod logos;
 pub mod layouts;
 pub mod model;
 pub mod mouse;

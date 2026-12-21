@@ -94,6 +94,10 @@ agent and how agents run, the editor, every key, and the connections
 you change is saved as you change it: this TUI's part in `config.toml`
 (its comments stay), Cosmo's in the settings file the desktop app reads.
 
+`ctrl+c` leaves, after asking (`ctrl+c` again or `y` leaves, `n` stays);
+`q` does not. In an agent's terminal and while you type in Neovim it is
+the program's own `ctrl+c`: there `ctrl+\` comes first.
+
 When you quit, agents keep running in Cosmo's background core, and the
 next start (of the TUI or the desktop app) finds them. `:lights-out` stops
 them all and leaves.

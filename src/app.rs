@@ -274,11 +274,11 @@ impl App {
                     return;
                 }
             } else if self.m.focus == Focus::Editor
-                && self.m.normal_tabs
-                && (self.m.keymap.is("next_tab", ev.code, ev.modifiers) || self.m.keymap.is("prev_tab", ev.code, ev.modifiers))
+                && ((self.m.normal_tabs && (self.m.keymap.is("next_tab", ev.code, ev.modifiers) || self.m.keymap.is("prev_tab", ev.code, ev.modifiers))) || self.m.keymap.is("quit", ev.code, ev.modifiers))
                 && l.editor_mode(&self.m).is_some_and(|(mode, waiting)| mode == "n" && !waiting)
             {
-                // Neovim's Normal mode: nobody is typing, the tab keys are Cosmo's.
+                // Neovim's Normal mode: nobody is typing, the tab keys and
+                // the quit key (it asks first) are Cosmo's.
                 self.key(ev.code, ev.modifiers);
                 return;
             } else {
@@ -352,17 +352,22 @@ impl App {
         }
     }
 
-    /// Leaving: asks first when Neovim has unsaved changes.
+    /// Leaving: always asked first (and said when Neovim has unsaved changes).
     fn ask_quit(&mut self) {
         let n = self.live.as_ref().map_or(0, |l| l.unsaved());
-        if n == 0 {
-            self.quit = true;
-            return;
-        }
         let t = &self.t;
-        let q = t.text_n("quit.question", n, &|k| (k == "n").then(|| n.to_string()));
-        let lines = vec![Line::from(q)];
-        self.ask(t.text("quit.title"), lines, (t.text("quit.yes"), t.text("quit.no")), Confirm::Quit);
+        let again = self.m.keymap.labels("quit").into_iter().next().unwrap_or_default();
+        let dim = ratatui::style::Style::default().fg(t.c("dim").color());
+        let mut lines = Vec::new();
+        if n > 0 {
+            lines.push(Line::from(t.text_n("quit.question", n, &|k| (k == "n").then(|| n.to_string()))));
+        }
+        if self.live.is_some() {
+            lines.push(Line::from(t.text("quit.agents")));
+        }
+        lines.push(Line::styled(t.text_with("quit.again", &|k| (k == "key").then(|| again.clone())), dim));
+        let (title, yes) = if n > 0 { (t.text("quit.title"), t.text("quit.yes")) } else { (t.text("quit.leave_title"), t.text("quit.leave")) };
+        self.ask(title, lines, (yes, t.text("quit.no")), Confirm::Quit);
     }
 
     fn layout_name(&self) -> String {
@@ -506,7 +511,8 @@ impl App {
     fn key(&mut self, code: KeyCode, mods: KeyModifiers) {
         let km = self.m.keymap.clone();
         if self.m.modal.is_some() {
-            if km.is("question.yes", code, mods) {
+            // Asked whether to leave: the quit key again leaves (ctrl+c twice).
+            if km.is("question.yes", code, mods) || (matches!(self.confirm, Some(Confirm::Quit)) && km.is("quit", code, mods)) {
                 self.confirmed();
             } else if km.is("question.no", code, mods) || (matches!(code, KeyCode::Esc | KeyCode::Enter) && matches!(self.confirm, Some(Confirm::Info))) {
                 self.declined();
@@ -619,8 +625,10 @@ impl App {
         if self.m.settings.is_some() {
             if let Some(a) = km.action("sheet", code, mods) {
                 self.sheet_action(a);
-            } else if km.is("quit", code, mods) || km.is("settings", code, mods) {
+            } else if km.is("settings", code, mods) {
                 self.m.settings = None;
+            } else if km.is("quit", code, mods) {
+                self.ask_quit();
             }
             return;
         }

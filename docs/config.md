@@ -24,7 +24,7 @@ fps = 12                        # frames a second while something moves
 live_reload = true              # redraw when a theme or layout file is saved
 
 [keys]
-quit = ["ctrl+q"]               # replaces q and ctrl+c
+quit = ["ctrl+q"]               # replaces ctrl+c
 themes = ["T"]
 down = ["j", "down", "ctrl+n"]
 
@@ -63,7 +63,7 @@ shift), or a name: `enter`, `esc`, `tab`, `space`, `backspace`, `delete`,
 
 | action | default | |
 |---|---|---|
-| `quit` | `q` `ctrl+c` | leave (asks first when Neovim has unsaved changes) |
+| `quit` | `ctrl+c` | leave: asks first, and `ctrl+c` again leaves. In an agent's terminal and in Neovim's Insert mode `ctrl+c` is the program's: there the prefix comes first (in Neovim's Normal mode it is not needed) |
 | `command` | `:` | the command line |
 | `help` | `?` | every command |
 | `next_tab`, `prev_tab` | `tab`, `shift+tab` | the next tab, the one before |
@@ -129,7 +129,7 @@ work without it while nothing is written.
 | `scroll_up`, `scroll_down` | `pageup` `shift+up`, `pagedown` `shift+down` | scroll the chat |
 | `allow`, `deny` | `y`, `n` | with nothing written: answer the card that waits |
 
-`ctrl+c` clears what is written (with nothing written, stops the turn),
+`ctrl+c` asks whether to leave Cosmo, as everywhere (what is written stays);
 `ctrl+w` and `ctrl+u` delete a word and the line, `ctrl+a` and `ctrl+e`
 go to the line's start and end. The main keys have `view` (`v`): the
 chat or the agent's terminal, kept for each session.

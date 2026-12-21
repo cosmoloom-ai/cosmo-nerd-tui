@@ -32,8 +32,11 @@ impl App {
         let act = km.action("chat", code, mods);
         let waiting = if empty { c.waiting() } else { None };
         let page = c.page.get().max(4) as isize;
-        // With nothing written, the tab keys and the command line are Cosmo's.
-        let todo = if empty && (km.is("next_tab", code, mods) || km.is("prev_tab", code, mods) || km.is("command", code, mods)) {
+        // The quit key (not a letter you type) is Cosmo's: it asks first.
+        // With nothing written, the tab keys and the command line are too.
+        let typed = matches!(code, KeyCode::Char(_)) && !ctrl && !alt;
+        let quit = !typed && km.is("quit", code, mods);
+        let todo = if quit || (empty && (km.is("next_tab", code, mods) || km.is("prev_tab", code, mods) || km.is("command", code, mods))) {
             Do::Cosmo
         } else if act == Some("newline") {
             c.insert("\n");
@@ -70,18 +73,6 @@ impl App {
             Do::Nothing
         } else {
             match code {
-                KeyCode::Char('c') if ctrl => {
-                    // Clears what is written; with nothing written, stops the turn.
-                    if !empty {
-                        c.take();
-                        c.recall = None;
-                        Do::Nothing
-                    } else if c.working() {
-                        Do::Interrupt
-                    } else {
-                        Do::Nothing
-                    }
-                }
                 KeyCode::Char('a') if ctrl => {
                     c.home(false);
                     Do::Nothing

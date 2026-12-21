@@ -1,5 +1,5 @@
 //! Keys: what each one does. `config.toml`'s `[keys]` changes them
-//! (`quit = ["q", "ctrl+c"]`), `[keys.diagram]` the diagram tab's,
+//! (`quit = ["ctrl+c", "ctrl+q"]`), `[keys.diagram]` the diagram tab's,
 //! `[keys.menu]` and `[keys.question]` those of menus and questions;
 //! `[hints]` picks the hints each tab's status line shows.
 //!
@@ -173,7 +173,7 @@ impl Key {
 /// Every action, by section: (section, action, default keys, what it does).
 /// The section is `[keys]` (""), `[keys.diagram]`, `[keys.sheet]`, `[keys.menu]` or `[keys.question]`.
 pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
-    ("", "quit", &["q", "ctrl+c"], "leave"),
+    ("", "quit", &["ctrl+c"], "leave (asks first; pressed again there, leaves)"),
     ("", "command", &[":"], "the command line"),
     ("", "help", &["?"], "every command"),
     ("", "next_tab", &["tab"], "the next tab"),
@@ -480,6 +480,6 @@ mod tests {
         // The defaults give the hints the app always had.
         let d = Keymap::default();
         let labels: Vec<String> = d.hints(Tab::Sessions).into_iter().map(|(k, _)| k).collect();
-        assert_eq!(labels, ["^\\", ":", "n", "j/k", "v", "1-5", "e", "t", "q"]);
+        assert_eq!(labels, ["^\\", ":", "n", "j/k", "v", "1-5", "e", "t", "^c"]);
     }
 }

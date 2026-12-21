@@ -238,7 +238,7 @@ fn keys_command() -> Result<()> {
         o.push_str(&format!("# config.toml: {w}\n"));
     }
     o.push_str("# What keys do. Put any of these in config.toml to change it:\n");
-    o.push_str("# quit = [\"q\", \"ctrl+c\"] under [keys], add = \"+\" under [keys.diagram].\n\n");
+    o.push_str("# quit = [\"ctrl+c\", \"ctrl+q\"] under [keys], add = \"+\" under [keys.diagram].\n\n");
     o.push_str(&format!("prefix = {:?}  # top level, not under [keys]: it comes first while an agent or Neovim has the keyboard\n", km.prefix.spec()));
     let mut section = "";
     for (sec, action, _, about) in ACTIONS {

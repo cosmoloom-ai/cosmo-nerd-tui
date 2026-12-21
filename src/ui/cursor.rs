@@ -1,7 +1,29 @@
 //! The terminal cursor's shape: the `cursor` setting. Block by default;
 //! "program" lets the pane's program choose (Neovim's bar while you type).
+//!
+//! A blinking cursor is blinked by Cosmo, not by the terminal: a terminal
+//! starts its blink over each time the cursor is placed, and the screen is
+//! drawn many times a second (sixty while a pane has the keys), so its own
+//! blink never got to the dark half. The terminal gets the steady shape;
+//! Cosmo shows and hides it ([`lit`]).
 
 use ratatui::crossterm::cursor::SetCursorStyle;
+use std::time::Duration;
+
+/// How long a blinking cursor is shown, then hidden (as xterm's).
+pub const BLINK: Duration = Duration::from_millis(530);
+
+/// Whether a blinking cursor shows, `since` it last moved or a key was
+/// pressed: it starts shown, so it is there while you type.
+pub fn lit(since: Duration) -> bool {
+    (since.as_millis() / BLINK.as_millis()).is_multiple_of(2)
+}
+
+/// How long until a blinking cursor turns on or off.
+pub fn until_toggle(since: Duration) -> Duration {
+    let ms = BLINK.as_millis() as u64;
+    Duration::from_millis(ms - (since.as_millis() as u64 % ms))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
@@ -41,14 +63,12 @@ pub fn want(setting: &str, program: Option<(Shape, bool)>) -> (Shape, bool) {
     }
 }
 
-pub fn style((shape, blink): (Shape, bool)) -> SetCursorStyle {
-    match (shape, blink) {
-        (Shape::Block, false) => SetCursorStyle::SteadyBlock,
-        (Shape::Block, true) => SetCursorStyle::BlinkingBlock,
-        (Shape::Bar, false) => SetCursorStyle::SteadyBar,
-        (Shape::Bar, true) => SetCursorStyle::BlinkingBar,
-        (Shape::Underline, false) => SetCursorStyle::SteadyUnderScore,
-        (Shape::Underline, true) => SetCursorStyle::BlinkingUnderScore,
+/// The shape the terminal is told: always steady (see [`lit`]).
+pub fn style(shape: Shape) -> SetCursorStyle {
+    match shape {
+        Shape::Block => SetCursorStyle::SteadyBlock,
+        Shape::Bar => SetCursorStyle::SteadyBar,
+        Shape::Underline => SetCursorStyle::SteadyUnderScore,
     }
 }
 
@@ -68,5 +88,16 @@ mod tests {
         assert_eq!(want("underline", Some((Shape::Bar, true))), (Shape::Underline, false));
         assert_eq!(want("nonsense", None), (Shape::Block, false));
         assert!(VALUES.iter().all(|v| parse(v).is_some()));
+    }
+
+    #[test]
+    fn a_blink_starts_shown_and_turns_every_half() {
+        let ms = Duration::from_millis;
+        assert!(lit(ms(0)) && lit(ms(529)));
+        assert!(!lit(ms(530)) && !lit(ms(1059)));
+        assert!(lit(ms(1060)));
+        assert_eq!(until_toggle(ms(0)), ms(530));
+        assert_eq!(until_toggle(ms(500)), ms(30));
+        assert_eq!(until_toggle(ms(530)), ms(530));
     }
 }

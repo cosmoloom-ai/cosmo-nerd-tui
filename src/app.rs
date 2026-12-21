@@ -90,17 +90,27 @@ fn run_loop(app: &mut App, mouse: bool, fps: u32) -> Result<()> {
             app.m.program_cursor.set(None);
             app.m.term_area.set(Rect::default());
             app.m.code_area.set(Rect::default());
+            let setting = app.cfg.as_ref().map_or_else(|| "block".to_string(), |c| c.cursor.clone());
+            let mut want = (ui::cursor::Shape::Block, false);
             terminal.draw(|f| {
                 ui::layouts::draw(&app.t, &app.lay, &app.m, f.area(), f.buffer_mut());
-                if let Some((x, y)) = app.m.cursor.get() {
+                want = ui::cursor::want(&setting, app.m.program_cursor.get());
+                // A cursor that moved shows at once, as one typed with.
+                let at = app.m.cursor.get();
+                if at != app.blink_at {
+                    app.blink_at = at;
+                    app.blink_from = Instant::now();
+                }
+                if let Some((x, y)) = at
+                    && (!want.1 || ui::cursor::lit(app.blink_from.elapsed()))
+                {
                     f.set_cursor_position(Position { x, y });
                 }
             })?;
             app.pointer_shape();
-            let want = ui::cursor::want(app.cfg.as_ref().map_or("block", |c| c.cursor.as_str()), app.m.program_cursor.get());
-            if app.cursor_style != Some(want) {
-                app.cursor_style = Some(want);
-                _ = execute!(std::io::stdout(), ui::cursor::style(want));
+            if app.cursor_style != Some(want.0) {
+                app.cursor_style = Some(want.0);
+                _ = execute!(std::io::stdout(), ui::cursor::style(want.0));
             }
             if app.m.tab == Tab::Diagrams && !app.fitted {
                 let c = app.m.canvas.get();
@@ -113,7 +123,11 @@ fn run_loop(app: &mut App, mouse: bool, fps: u32) -> Result<()> {
             if app.cfg.as_ref().is_none_or(|c| c.live_reload) {
                 app.watch();
             }
-            let wait = if app.m.inside { busy } else { idle(app) };
+            let mut wait = if app.m.inside { busy } else { idle(app) };
+            if want.1 && app.blink_at.is_some() {
+                // The next blink, however slow the frames.
+                wait = wait.min(ui::cursor::until_toggle(app.blink_from.elapsed()));
+            }
             if !event::poll(wait)? {
                 continue;
             }
@@ -190,7 +204,10 @@ pub struct App {
     /// The pointer is a hand (OSC 22).
     shape: bool,
     /// The cursor shape sent last (sent again only when it changes).
-    cursor_style: Option<(ui::cursor::Shape, bool)>,
+    cursor_style: Option<ui::cursor::Shape>,
+    /// Where the cursor was and since when it showed: Cosmo blinks it.
+    blink_at: Option<(u16, u16)>,
+    blink_from: Instant,
     start: Instant,
     /// The workspace, when this is the app (None: a preview).
     live: Option<Live>,
@@ -230,6 +247,8 @@ impl App {
             watched: Instant::now(),
             shape: false,
             cursor_style: None,
+            blink_at: None,
+            blink_from: Instant::now(),
             start: Instant::now(),
             live,
             confirm: None,
@@ -279,6 +298,8 @@ impl App {
         if ev.kind == KeyEventKind::Release {
             return;
         }
+        // Typing keeps the cursor shown.
+        self.blink_from = Instant::now();
         // The settings, a question, a menu or the command line, over
         // everything, take the keys while open.
         let overlay = self.m.modal.is_some() || self.m.menu.is_some() || self.m.cmdline.is_some() || self.m.settings.is_some();
@@ -324,6 +345,7 @@ impl App {
 
     /// Pasted text: to the program that has the keyboard, or the command line.
     fn paste(&mut self, text: &str) {
+        self.blink_from = Instant::now();
         if let Some(line) = self.m.cmdline.as_mut() {
             line.push_str(&text.replace(['\n', '\r'], " "));
             return;

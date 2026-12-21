@@ -79,6 +79,7 @@ shift), or a name: `enter`, `esc`, `tab`, `space`, `backspace`, `delete`,
 | `wt_down`, `wt_up` | `J`, `K` | the next worktree, the one before: the Code tab works in it, new agents start in it |
 | `changes` | `g` | the checkout's changed files |
 | `inbox` | `i` | questions and approvals agents wait on |
+| `view` | `v` | Sessions: the chat or the agent's own terminal |
 
 ### `[keys.diagram]`
 
@@ -113,6 +114,26 @@ its page on the right.
 | `add`, `edit`, `delete` | `a`, `e`, `d` `delete` | on pages that have them (requirements, notes, projects) |
 | `make` | `g` | the agent makes what the page is about |
 
+### `[keys.chat]`
+
+In a session's chat, where the keys go to the box you write in. Cosmo's
+other keys come after the prefix; `next_tab`, `prev_tab` and `command`
+work without it while nothing is written.
+
+| action | default | |
+|---|---|---|
+| `send` | `enter` | send the message (to a question waiting: your answer) |
+| `newline` | `alt+enter` `shift+enter` `ctrl+j` | a new line (`shift+enter` only where the terminal reports it) |
+| `interrupt` | `esc` | stop the agent's turn |
+| `older`, `newer` | `up`, `down` | with nothing written: what you sent before; in a message: the line above, below |
+| `scroll_up`, `scroll_down` | `pageup` `shift+up`, `pagedown` `shift+down` | scroll the chat |
+| `allow`, `deny` | `y`, `n` | with nothing written: answer the card that waits |
+
+`ctrl+c` clears what is written (with nothing written, stops the turn),
+`ctrl+w` and `ctrl+u` delete a word and the line, `ctrl+a` and `ctrl+e`
+go to the line's start and end. The main keys have `view` (`v`): the
+chat or the agent's terminal, kept for each session.
+
 ### `[keys.menu]` and `[keys.question]`
 
 | | action | default |
@@ -128,10 +149,11 @@ A menu item's own letter (shown beside it) picks it too.
 ## `[hints]`
 
 The key hints in the status line, for each tab (`sessions`, `code`,
-`diagrams`, `screens`, `project`), in order. They show the keys you set, and a click
+`diagrams`, `screens`, `project`) and for a session's chat (`chat`), in order. They show the keys you set, and a click
 on one does what its key does.
 
-`prefix`, `command`, `help`, `new`, `switch`, `pick`, `tabs`, `code`,
+`prefix`, `command`, `help`, `new`, `switch`, `view`, `send`, `newline`,
+`interrupt`, `empty_tab`, `next_tab`, `pick`, `tabs`, `code`,
 `theme`, `layout`, `settings`, `quit`, `open_file`, `open`, `add`, `connect`,
 `rename`, `type`, `delete`, `arrange`, `undo`, `redo`, `save`, `fit`.
 

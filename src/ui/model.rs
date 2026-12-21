@@ -375,6 +375,12 @@ pub struct Model {
     pub complete_sel: usize,
     /// Tab leaves Neovim's Normal mode for the next tab (`normal_mode_tabs`).
     pub normal_tabs: bool,
+    /// The open session as a chat (None: its terminal, or no session).
+    pub chat: Option<super::chat::Chat>,
+    /// Sessions shown as a chat (true) or as their terminal (false), as chosen.
+    pub views: std::collections::HashMap<String, bool>,
+    /// Messages being written to other sessions, kept while away.
+    pub drafts: std::collections::HashMap<String, String>,
     pub complete_for: String,
     /// What the command line asks for instead of a command (a reply).
     pub prompt: Option<String>,
@@ -430,6 +436,8 @@ pub enum Focus {
     Cosmo,
     Agent,
     Editor,
+    /// The session's chat: keys go to the box to write in.
+    Chat,
 }
 
 impl Model {
@@ -518,6 +526,9 @@ impl Model {
             cmdline: None,
             complete_sel: 0,
             normal_tabs: true,
+            chat: None,
+            views: Default::default(),
+            drafts: Default::default(),
             complete_for: String::new(),
             prompt: None,
             secret: false,
@@ -542,6 +553,7 @@ impl Model {
             project: demo_project(),
             settings: None,
         };
+        m.chat = Some(super::chat::demo());
         m.set_tab(tab);
         m
     }
@@ -562,8 +574,15 @@ impl Model {
         m.screens.clear();
         m.notices.clear();
         m.doc = None;
+        m.chat = None;
         m.project = super::sheet::Sheet::default();
         m
+    }
+
+    /// The session's chat is what its pane shows.
+    pub fn chat_on(&self) -> bool {
+        // The preview has one sample chat, for its first session.
+        self.chat.as_ref().is_some_and(|c| self.live || self.selected_session().is_some_and(|s| s.id == c.run && self.views.get(&s.id) != Some(&false)))
     }
 
     /// The time animations are drawn at: still when they are off.
@@ -574,7 +593,12 @@ impl Model {
     /// Show another tab (its key hints come with it).
     pub fn set_tab(&mut self, tab: Tab) {
         self.tab = tab;
-        self.hints = self.keymap.hints(tab);
+        self.refresh_hints();
+    }
+
+    /// The key hints for where the keyboard is: the tab's, or the chat's.
+    pub fn refresh_hints(&mut self) {
+        self.hints = if self.tab == Tab::Sessions && self.focus == Focus::Chat { self.keymap.hints_of("chat") } else { self.keymap.hints(self.tab) };
         if !self.normal_tabs {
             self.hints.retain(|(_, id)| id != "next_tab");
         }

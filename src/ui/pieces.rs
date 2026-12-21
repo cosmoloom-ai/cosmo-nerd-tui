@@ -52,8 +52,8 @@ pub const CONTAINER_OPTS: &[(&str, &str)] = &[("gap", "cells between the pieces 
 const NO: &[(&str, &str)] = &[];
 
 pub const PIECES: &[Piece] = &[
-    Piece { name: "main", about: "the open tab: terminal, editor, diagram, screens or project", opts: &[("cursor", "terminal: the agent's cursor"), ("wrap", "terminal: wrap long lines"), ("inspector", "diagram: the inspector beside the canvas")], panel: None, inline: false },
-    Piece { name: "terminal", about: "the selected agent's screen", opts: &[("cursor", "the agent's blinking cursor (on)"), ("wrap", "wrap long lines (off)")], panel: Some(("{agent} · {title}", "terminal", true)), inline: false },
+    Piece { name: "main", about: "the open tab: the session's chat or terminal, editor, diagram, screens or project", opts: &[("chat", "terminal: the chat for agents Cosmo reads (on)"), ("cursor", "terminal: the agent's cursor"), ("wrap", "terminal: wrap long lines"), ("inspector", "diagram: the inspector beside the canvas")], panel: None, inline: false },
+    Piece { name: "terminal", about: "the selected session: its chat, or the agent's own screen", opts: &[("chat", "the chat for agents Cosmo reads (on; off: always the agent's screen)"), ("cursor", "the agent's blinking cursor (on)"), ("wrap", "wrap long lines (off)")], panel: Some(("{agent} · {title}", "terminal", true)), inline: false },
     Piece { name: "editor", about: "Neovim, in the selected worktree", opts: NO, panel: Some(("Neovim · {code_branch} · {file}", "neovim", true)), inline: false },
     Piece { name: "diagram", about: "the open diagram: drag boxes, right click, scroll to zoom", opts: &[("inspector", "what is picked, and add buttons, beside it when wide enough (on)")], panel: Some(("{diagram} · {kind}", "diagram", true)), inline: false },
     Piece { name: "screens", about: "the screens, opened in your browser", opts: NO, panel: Some(("Screens", "screen", true)), inline: false },
@@ -245,6 +245,9 @@ pub fn mode(t: &Theme, m: &Model) -> String {
     if m.prefix {
         // The prefix was pressed: the next key is Cosmo's.
         return t.text("mode.prefix");
+    }
+    if m.tab == Tab::Sessions && m.focus == super::model::Focus::Chat {
+        return t.text("mode.chat");
     }
     t.text(&format!("mode.{}", super::tree::tab_id(m.tab)))
 }
@@ -781,6 +784,12 @@ fn diagrams(t: &Theme, m: &Model, area: Rect, buf: &mut Buffer) {
 /// The selected session's screen.
 fn terminal(t: &Theme, m: &Model, n: &Node, area: Rect, buf: &mut Buffer) {
     fill(buf, area, t, "bg");
+    if let Some(c) = m.chat.as_ref().filter(|_| m.chat_on() && n.flag("chat") != Some(false)) {
+        let first = |a: &str| m.keymap.labels(a).into_iter().next().unwrap_or_default();
+        let words = super::chat::Words { t, answer: (first("chat.allow"), first("chat.deny")) };
+        super::chat::draw(&words, c, area, buf, &m.hits, &m.cursor, m.focus == super::model::Focus::Chat, m.anim());
+        return;
+    }
     m.hits.add(area, Act::Pane);
     if m.live {
         m.term_area.set(area);

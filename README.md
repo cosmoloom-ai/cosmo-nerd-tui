@@ -63,6 +63,19 @@ uses. The first agent you hire asks whether the folder is trusted (agents
 run commands in it). The Code tab runs your Neovim in the selected
 worktree; the Screens tab opens a screen in your default browser.
 
+A session opens as a chat, as in the desktop app: what you sent, the
+agent's answers (Markdown, code in boxes), its tool calls folded into
+steps, the changes it made, its plan, and what it waits on as a card.
+Write at the bottom: `enter` sends (while it works the message waits in
+a queue), `alt+enter` adds a line, `esc` stops its turn, `up` brings back
+what you sent. With nothing written, `y` / `n` answer the card that
+waits and a number picks one of a question's options; `tab` goes to the
+next tab and `:` opens the command line, so neither leaves while you
+type. `ctrl+\ v` shows the agent's own terminal instead (and back);
+agents Cosmo cannot read a record of (`:shell`, some CLIs) open in their
+terminal, and a terminal comes forward by itself while the agent asks
+something on its own screen.
+
 The Project tab (`5`) is the desktop app's Project section. Its Plan goes
 step by step: the Manifest (the rules agents follow, by the kind of
 project, for the whole workspace or one project in it), the intent (the

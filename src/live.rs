@@ -471,7 +471,7 @@ impl Live {
                     ed.key(key);
                 }
             }
-            Focus::Cosmo => {}
+            Focus::Cosmo | Focus::Chat => {}
         }
     }
 
@@ -491,7 +491,7 @@ impl Live {
                     ed.paste(text);
                 }
             }
-            Focus::Cosmo => {}
+            Focus::Cosmo | Focus::Chat => {}
         }
     }
 
@@ -563,15 +563,68 @@ impl Live {
                 editor_up = true;
             }
         }
+        let chat = self.chat(m, sel.as_deref(), run.as_ref(), other.is_some());
+        let was = m.focus;
         m.focus = match m.tab {
+            Tab::Sessions if chat => Focus::Chat,
             Tab::Sessions if live_agent => Focus::Agent,
             Tab::Code if editor_up => Focus::Editor,
             _ => Focus::Cosmo,
         };
+        if m.focus != was {
+            m.refresh_hints();
+        }
         if m.focus == Focus::Cosmo {
             m.prefix = false;
         }
         m.pane_note = self.note(m, t, run.as_ref());
+    }
+
+    /// The selected session as a chat, when it is shown as one: its record
+    /// read again when it changed. False: its terminal (or nothing) shows.
+    ///
+    /// A chat is the default for agents Cosmo reads a record of; their own
+    /// terminal comes forward by itself while they ask something on it.
+    fn chat(&mut self, m: &mut Model, sel: Option<&str>, run: Option<&cosmo_core::orchestrator::RunInfo>, shell: bool) -> bool {
+        let (Some(id), Some(r)) = (sel, run) else {
+            Self::leave_chat(m);
+            return false;
+        };
+        let has_term = self.e.orch.has_terminal(id);
+        let wanted = m.views.get(id).copied().unwrap_or(r.chat_source.is_structured());
+        if shell || !wanted || (r.screen_prompt && has_term) {
+            Self::leave_chat(m);
+            return false;
+        }
+        if m.chat.as_ref().is_none_or(|c| c.run != id) {
+            Self::leave_chat(m);
+            let mut c = crate::ui::chat::Chat::new(id);
+            if let Some(d) = m.drafts.remove(id) {
+                c.set_draft(d);
+            }
+            m.chat = Some(c);
+        }
+        let rev = self.e.orch.chat_revision(id);
+        if let Some(c) = m.chat.as_mut() {
+            c.agent = r.agent.label().to_string();
+            c.state = r.state;
+            c.started = r.started;
+            c.last_line = r.last_line.clone();
+            c.starting = r.starting;
+            if c.view.as_ref().is_none_or(|v| v.revision != rev) {
+                c.set_view(self.e.orch.chat(id));
+            }
+        }
+        true
+    }
+
+    /// The chat goes; what was being written stays for its session.
+    fn leave_chat(m: &mut Model) {
+        if let Some(c) = m.chat.take()
+            && !c.draft.is_empty()
+        {
+            m.drafts.insert(c.run, c.draft);
+        }
     }
 
     /// What an empty pane says.

@@ -81,8 +81,8 @@ tabs are a mistake.
 
 | piece | | own options |
 |---|---|---|
-| `main` | the open tab: the agent's terminal, Neovim, the diagram or the screens | `cursor`, `wrap`, `inspector` |
-| `terminal` | the selected agent's screen | `cursor` (on), `wrap` (off) |
+| `main` | the open tab: the session's chat or terminal, Neovim, the diagram or the screens | `cursor`, `wrap`, `inspector` |
+| `terminal` | the selected session: its chat, or the agent's own screen | `chat` (on; off: always the screen), `cursor` (on), `wrap` (off) |
 | `editor` | Neovim, in the selected worktree | |
 | `diagram` | the open diagram | `inspector` (on) |
 | `screens` | the screens, opened in your browser | |

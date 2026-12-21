@@ -5,6 +5,7 @@
 use crate::core;
 use crate::theme::{self, Theme};
 use crate::ui;
+mod chat;
 mod control;
 mod extras;
 mod features;
@@ -268,6 +269,10 @@ impl App {
             } else if is_prefix {
                 self.m.prefix = true;
                 return;
+            } else if self.m.focus == Focus::Chat {
+                if self.chat_key(&ev) {
+                    return;
+                }
             } else if self.m.focus == Focus::Editor
                 && self.m.normal_tabs
                 && (self.m.keymap.is("next_tab", ev.code, ev.modifiers) || self.m.keymap.is("prev_tab", ev.code, ev.modifiers))
@@ -290,6 +295,10 @@ impl App {
     fn paste(&mut self, text: &str) {
         if let Some(line) = self.m.cmdline.as_mut() {
             line.push_str(&text.replace(['\n', '\r'], " "));
+            return;
+        }
+        if self.m.modal.is_none() && self.m.menu.is_none() && self.m.focus == Focus::Chat {
+            self.chat_paste(text);
             return;
         }
         if self.m.modal.is_none()
@@ -677,6 +686,16 @@ impl App {
                 None => self.m.cmdline = Some("hire ".into()),
             },
             "code" if tab == Tab::Sessions => self.m.set_tab(Tab::Code),
+            "view" if tab == Tab::Sessions => {
+                // The chat or the agent's own terminal, kept per session.
+                if let Some(id) = self.m.selected_session().map(|s| s.id.clone()) {
+                    let chat = self.m.chat_on();
+                    self.m.views.insert(id, !chat);
+                    if self.live.is_none() {
+                        self.m.refresh_hints();
+                    }
+                }
+            }
             "open_file" if tab == Tab::Code => self.m.cmdline = Some("e ".into()),
             "wt_down" => self.step_worktree(1),
             "wt_up" => self.step_worktree(-1),
@@ -1223,6 +1242,11 @@ impl App {
                     Some(Act::Away) if self.m.settings.is_some() && self.m.menu.is_none() => {}
                     Some(Act::Item(_) | Act::Away) => self.menu_move(by),
                     Some(Act::Session(_)) if self.m.menu.is_none() => self.step_session(by),
+                    Some(Act::Chat) => {
+                        if let Some(c) = self.m.chat.as_mut() {
+                            c.scroll_by(-by * 3);
+                        }
+                    }
                     Some(Act::Diagram(_)) => self.m.sel_diagram = (self.m.sel_diagram as isize + by).clamp(0, self.m.diagrams.len() as isize - 1) as usize,
                     Some(Act::Screen(_)) => self.m.sel_screen = (self.m.sel_screen as isize + by).clamp(0, self.m.screens.len() as isize - 1) as usize,
                     Some(Act::Canvas) => {
@@ -1327,7 +1351,7 @@ impl App {
                 }
             }
             // In the app, the program in the pane gets the click.
-            Act::Pane | Act::Answer(_) | Act::Complete(_) | Act::Item(_) | Act::Away | Act::Sheet => {}
+            Act::Pane | Act::Answer(_) | Act::Complete(_) | Act::Item(_) | Act::Away | Act::Sheet | Act::Chat => {}
         }
     }
 }

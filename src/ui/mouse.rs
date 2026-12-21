@@ -46,12 +46,14 @@ pub enum Act {
     SheetKey(&'static str),
     /// Elsewhere in a sheet: the wheel moves the pick there.
     Sheet,
+    /// A session's chat: the wheel scrolls it.
+    Chat,
 }
 
 impl Act {
     /// Lights up under the pointer.
     pub fn button(&self) -> bool {
-        !matches!(self, Act::Pane | Act::Canvas | Act::Away | Act::Sheet)
+        !matches!(self, Act::Pane | Act::Canvas | Act::Away | Act::Sheet | Act::Chat)
     }
 }
 

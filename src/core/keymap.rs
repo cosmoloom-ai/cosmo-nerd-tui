@@ -196,6 +196,7 @@ pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
     ("", "wt_up", &["K"], "the worktree before"),
     ("", "changes", &["g"], "the checkout's changed files (:changes)"),
     ("", "inbox", &["i"], "questions and approvals waiting (:inbox)"),
+    ("", "view", &["v"], "Sessions: the chat or the agent's own terminal"),
     ("diagram", "add", &["a"], "a new box"),
     ("diagram", "connect", &["c"], "a line from the picked box to the next one clicked"),
     ("diagram", "rename", &["e"], "rename the picked box"),
@@ -222,6 +223,15 @@ pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
     ("sheet", "edit", &["e"], "edit the picked one"),
     ("sheet", "delete", &["d", "delete"], "delete the picked one"),
     ("sheet", "make", &["g"], "have the agent make it (intent, requirements, tasks, a design step)"),
+    ("chat", "send", &["enter"], "send the message (to a question waiting: the answer)"),
+    ("chat", "newline", &["alt+enter", "shift+enter", "ctrl+j"], "a new line in the message"),
+    ("chat", "interrupt", &["esc"], "stop the agent's turn"),
+    ("chat", "older", &["up"], "an empty box: the messages you sent before"),
+    ("chat", "newer", &["down"], "back toward the newest"),
+    ("chat", "scroll_up", &["pageup", "shift+up"], "scroll back"),
+    ("chat", "scroll_down", &["pagedown", "shift+down"], "scroll toward the newest"),
+    ("chat", "allow", &["y"], "an empty box, a card waiting: allow it"),
+    ("chat", "deny", &["n"], "an empty box, a card waiting: deny it"),
     ("menu", "down", &["j", "down"], "the next item"),
     ("menu", "up", &["k", "up"], "the item before"),
     ("menu", "pick", &["enter"], "pick it"),
@@ -232,7 +242,8 @@ pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
 
 /// The hints each tab shows, by default.
 pub const HINTS: &[(&str, &[&str])] = &[
-    ("sessions", &["prefix", "command", "new", "switch", "tabs", "code", "theme", "quit"]),
+    ("sessions", &["prefix", "command", "new", "switch", "view", "tabs", "code", "theme", "quit"]),
+    ("chat", &["send", "newline", "interrupt", "empty_tab", "command", "prefix", "view", "switch"]),
     ("code", &["next_tab", "prefix", "command", "open_file", "tabs", "theme", "quit"]),
     ("diagrams", &["add", "connect", "rename", "type", "delete", "arrange", "undo", "save", "command"]),
     ("screens", &["open", "pick", "tabs", "command", "theme"]),
@@ -249,6 +260,11 @@ pub const HINT_KEYS: &[(&str, &[&str])] = &[
     ("pick", &["down", "up"]),
     ("tabs", &["tab1", "tab2", "tab3", "tab4", "tab5"]),
     ("next_tab", &["next_tab"]),
+    ("empty_tab", &["next_tab"]),
+    ("send", &["chat.send"]),
+    ("newline", &["chat.newline"]),
+    ("interrupt", &["chat.interrupt"]),
+    ("view", &["view"]),
     ("settings", &["settings"]),
     ("code", &["code"]),
     ("theme", &["themes"]),
@@ -334,16 +350,16 @@ impl Keymap {
         set("", keys, &mut warn);
         for (section, v) in keys {
             if let Some(t) = v.as_table() {
-                if ["diagram", "sheet", "menu", "question"].contains(&section.as_str()) {
+                if ["diagram", "sheet", "chat", "menu", "question"].contains(&section.as_str()) {
                     set(section, t, &mut warn);
                 } else {
-                    warn.push(format!("keys.{section}: the sections are diagram, sheet, menu and question"));
+                    warn.push(format!("keys.{section}: the sections are diagram, sheet, chat, menu and question"));
                 }
             }
         }
         for (tab, list) in hints {
-            if !crate::theme::TAB_IDS.contains(&tab.as_str()) {
-                warn.push(format!("hints.{tab} is not a tab ({})", crate::theme::TAB_IDS.join(", ")));
+            if !crate::theme::TAB_IDS.contains(&tab.as_str()) && tab != "chat" {
+                warn.push(format!("hints.{tab} is not a tab ({}) or chat", crate::theme::TAB_IDS.join(", ")));
                 continue;
             }
             for h in list {
@@ -402,7 +418,11 @@ impl Keymap {
 
     /// The hints a tab shows: (keys, hint).
     pub fn hints(&self, tab: Tab) -> Vec<(String, String)> {
-        let id = crate::ui::tree::tab_id(tab);
+        self.hints_of(crate::ui::tree::tab_id(tab))
+    }
+
+    /// The hints of a tab or of the chat (`chat`).
+    pub fn hints_of(&self, id: &str) -> Vec<(String, String)> {
         self.hints.get(id).map(|v| v.iter().map(|h| (self.hint_label(h), h.clone())).filter(|(k, _)| !k.is_empty()).collect()).unwrap_or_default()
     }
 
@@ -460,6 +480,6 @@ mod tests {
         // The defaults give the hints the app always had.
         let d = Keymap::default();
         let labels: Vec<String> = d.hints(Tab::Sessions).into_iter().map(|(k, _)| k).collect();
-        assert_eq!(labels, ["^\\", ":", "n", "j/k", "1-5", "e", "t", "q"]);
+        assert_eq!(labels, ["^\\", ":", "n", "j/k", "v", "1-5", "e", "t", "q"]);
     }
 }

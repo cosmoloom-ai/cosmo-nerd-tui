@@ -5,8 +5,9 @@ who like their tools with a bit of character.
 
 Run coding agents in their own git worktrees, read and write the code in
 Neovim (yours, with your config), watch the conflict radar, open the
-workspace's screens in your browser, and draw and edit diagrams with the
-mouse, all from a terminal. It works on the same `.cosmo/` folder
+workspace's screens in your browser, draw and edit diagrams with the
+mouse, and plan the project (its rules, intent, requirements, design and
+tasks), all from a terminal. It works on the same `.cosmo/` folder
 as the desktop app: what one starts, the other sees.
 
 Everything on screen can be changed. A theme is a TOML file with a
@@ -62,6 +63,24 @@ uses. The first agent you hire asks whether the folder is trusted (agents
 run commands in it). The Code tab runs your Neovim in the selected
 worktree; the Screens tab opens a screen in your default browser.
 
+The Project tab (`5`) is the desktop app's Project section. Its Plan goes
+step by step: the Manifest (the rules agents follow, by the kind of
+project, for the whole workspace or one project in it), the intent (the
+default agent asks a few questions, then writes it), the requirements,
+the optional design steps (architecture, database, API, UI, documents)
+and the tasks, each made by the default agent and marked when its
+sources changed since. Next to the Plan: the diagrams, the API contracts
+(OpenAPI and AsyncAPI, read), the screens, memory, skills and notes.
+`j`/`k` and the arrows move, `l` or `enter` goes in, `h` or `esc` comes
+back, `g` has the agent make what the page is about; the keys of each page
+are at its foot.
+
+`,` opens the settings: the theme and layout, animations, the default
+agent and how agents run, the editor, every key, and the connections
+(accounts, MCP servers, skills, plugins, Linear and Jira, machines). What
+you change is saved as you change it: this TUI's part in `config.toml`
+(its comments stay), Cosmo's in the settings file the desktop app reads.
+
 When you quit, agents keep running in Cosmo's background core, and the
 next start (of the TUI or the desktop app) finds them. `:lights-out` stops
 them all and leaves.
@@ -86,7 +105,7 @@ runs them (a workspace is open in one Cosmo at a time). Linear and Jira
 tokens go to the system keychain; the token prompt shows dots.
 
 Long lists (history, pull requests, changes) narrow as you type. Logs,
-diffs, notes and settings open in Neovim.
+diffs and notes open in Neovim.
 
 To try themes and layouts without a workspace, the preview uses made-up
 data:
@@ -95,9 +114,10 @@ data:
 cosmo-nerd-tui --preview orbit    # or cockpit, arcade, zen
 ```
 
-In the preview, `Tab` or `1`-`4` switches tabs, `t` opens the theme
-picker, `l` changes the layout, `j`/`k` picks a session, `:` opens the
-command line; the mouse works everywhere. On the diagram, drag boxes,
+In the preview, `Tab` or `1`-`5` switches tabs, `t` opens the theme
+picker, `,` the settings (the layout is picked there, or with `:layout`),
+`j`/`k` picks a session, `:` opens the command line; the mouse works
+everywhere. On the diagram, drag boxes,
 scroll to zoom, right-click a box for its menu, `a` adds a box, `c` then a
 click connects, `x` deletes, `L` lays it out, `u` undoes.
 
@@ -140,7 +160,8 @@ with completion, and takes aliases of your own:
 | `:commit msg`, `:push`, `:pull` | | in the Code tab's checkout |
 | `:prs`, `:issues`, `:ci` | | GitHub; an issue or a failed run can go to an agent |
 | `:usage`, `:ports`, `:doctor` | | plan limits; servers listening; a checkup |
-| `:notes`, `:settings` | | notes for agents; Cosmo's and this TUI's settings, in Neovim |
+| `:notes` | | notes for agents |
+| `:settings` | `,` | the settings: appearance, agents, editor, keys, connections |
 | `:shell` | `:sh`, `:term` | a plain terminal in the checkout (`:fire` closes it) |
 | `:automations` | `:cron` | scheduled runs: run now, pause, past runs, delete |
 | `:automate when prompt` | `:schedule` | `daily 09:00 …`, `weekly fri 17:00 …`, `hourly :15 …`, `"0 9 * * 1-5" …` |

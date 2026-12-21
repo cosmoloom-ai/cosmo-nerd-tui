@@ -8,6 +8,7 @@ use crate::ui;
 mod control;
 mod extras;
 mod features;
+mod sheets;
 
 pub use control::start as control_server;
 
@@ -43,6 +44,9 @@ pub fn run(root: &Path, theme_id: String, layout: Option<String>, tab: Tab, cfg:
     std::thread::spawn(move || cosmo_core::plugin_runtime::run_startup(&cosmo_core::user_plugins::Home::user(), &ctx));
     let mut app = App::new(t, layout, tab, keymap, Some(live));
     app.cfg = Some(cfg.clone());
+    if !cfg.art {
+        app.t.drop_art();
+    }
     if let Some(w) = key_warnings.first() {
         app.m.say(Level::Warn, format!("config.toml: {w}"));
     }
@@ -60,13 +64,15 @@ fn run_loop(app: &mut App, mouse: bool, fps: u32) -> Result<()> {
     // The legacy Windows console has no bracketed paste: pasted text then
     // comes as typed keys, which works too.
     _ = execute!(std::io::stdout(), EnableBracketedPaste);
-    let idle = Duration::from_millis(1000 / fps.clamp(1, 60) as u64);
+    let idle = |app: &App| Duration::from_millis(1000 / app.cfg.as_ref().map_or(fps, |c| c.fps).clamp(1, 60) as u64);
     // While a program has the keyboard its screen keeps up with typing.
     let busy = Duration::from_millis(16);
     let result = (|| -> Result<()> {
         while !app.quit {
             app.m.secs = app.start.elapsed().as_secs_f64();
+            app.m.still = app.cfg.as_ref().is_some_and(|c| !c.animations);
             app.finish_jobs();
+            app.project_tick();
             app.control();
             app.sync();
             app.m.cursor.set(None);
@@ -87,8 +93,10 @@ fn run_loop(app: &mut App, mouse: bool, fps: u32) -> Result<()> {
                 app.fitted = true;
                 continue;
             }
-            app.watch();
-            let wait = if app.m.focus == Focus::Cosmo { idle } else { busy };
+            if app.cfg.as_ref().is_none_or(|c| c.live_reload) {
+                app.watch();
+            }
+            let wait = if app.m.focus == Focus::Cosmo { idle(app) } else { busy };
             if !event::poll(wait)? {
                 continue;
             }
@@ -136,6 +144,8 @@ enum Confirm {
     /// The plugin read last (`extra.plugin`).
     InstallPlugin,
     RemovePlugin(String),
+    /// The workspace's Manifest goes (agents work without rules).
+    ClearManifest,
 }
 
 /// The app's state: the model, and what the keys and the mouse do to it,
@@ -174,6 +184,8 @@ pub struct App {
     extra: extras::Extra,
     /// This TUI's settings (opening another workspace needs them).
     cfg: Option<crate::config::Config>,
+    /// The Project tab's state.
+    proj: sheets::ProjectState,
 }
 
 impl App {
@@ -203,6 +215,7 @@ impl App {
             pending: None,
             extra: extras::Extra::default(),
             cfg: None,
+            proj: Default::default(),
         };
         d.load_layout();
         d.stamp = d.files();
@@ -300,6 +313,15 @@ impl App {
                 }
             }
             Some(Confirm::Quit) => self.quit = true,
+            Some(Confirm::ClearManifest) => {
+                if let Some(l) = self.live.as_ref() {
+                    let r = cosmo_core::manifest::clear(&l.e.ws.store);
+                    if let Err(e) = r {
+                        self.m.say(Level::Err, format!("{e:#}"));
+                    }
+                    self.project_refresh();
+                }
+            }
             Some(c) => self.confirmed_feature(c),
         }
     }
@@ -365,7 +387,10 @@ impl App {
         }
     }
 
-    fn set_theme(&mut self, t: Theme) {
+    fn set_theme(&mut self, mut t: Theme) {
+        if self.cfg.as_ref().is_some_and(|c| !c.art) {
+            t.drop_art();
+        }
         if let Some(l) = self.live.as_mut() {
             l.set_theme(&t);
         }
@@ -524,6 +549,13 @@ impl App {
                         *text = first.name.to_string();
                     }
                 }
+                // The shell's own: ctrl+u clears the line, ctrl+w the last word.
+                KeyCode::Char('u') if mods.contains(KeyModifiers::CONTROL) => text.clear(),
+                KeyCode::Char('w') if mods.contains(KeyModifiers::CONTROL) => {
+                    let keep = text.trim_end().rfind(' ').map_or(0, |i| i + 1);
+                    text.truncate(keep);
+                }
+                KeyCode::Char(_) if mods.contains(KeyModifiers::CONTROL) => {}
                 KeyCode::Char(c) => text.push(c),
                 KeyCode::Enter => {
                     let line = self.m.cmdline.take().unwrap_or_default();
@@ -536,6 +568,21 @@ impl App {
                 _ => {}
             }
             return;
+        }
+        // Settings, over everything, take the keys while open.
+        if self.m.settings.is_some() {
+            if let Some(a) = km.action("sheet", code, mods) {
+                self.sheet_action(a);
+            } else if km.is("quit", code, mods) || km.is("settings", code, mods) {
+                self.m.settings = None;
+            }
+            return;
+        }
+        // The Project tab's own keys come first there.
+        if self.m.tab == Tab::Project
+            && let Some(a) = km.action("sheet", code, mods)
+        {
+            return self.sheet_action(a);
         }
         // The diagram tab's own keys come first there.
         if self.m.tab == Tab::Diagrams
@@ -557,21 +604,21 @@ impl App {
             "help" => self.m.menu = Some(Menu::help(&self.t, &self.m.keymap.aliases)),
             "next_tab" => self.next_tab(false),
             "prev_tab" => self.next_tab(true),
-            "tab1" | "tab2" | "tab3" | "tab4" => {
+            "tab1" | "tab2" | "tab3" | "tab4" | "tab5" => {
                 let i = a.as_bytes()[3] as usize - b'1' as usize;
                 if let Some(tab) = ui::layouts::tab_order(&self.t).get(i) {
                     self.m.set_tab(*tab);
                 }
             }
             "themes" => self.m.menu = Some(Menu::themes(&self.t)),
+            "settings" => self.open_settings(None),
+            // The layout is a setting: Settings open at it.
             "layout" => {
-                let all = ui::tree::available();
-                let cur = self.layout_name();
-                let i = all.iter().position(|(l, _)| *l == cur).map_or(0, |i| i + 1);
-                if let Some((next, _)) = all.get(i % all.len().max(1)) {
-                    self.layout = Some(next.clone());
-                    self.load_layout();
-                    self.stamp = self.files();
+                self.open_settings(Some("appearance"));
+                if let Some(s) = self.m.settings.as_mut()
+                    && let Some(i) = s.rows.iter().position(|r| r.id == "layout")
+                {
+                    s.sel = i;
                 }
             }
             "tab_code" => self.m.set_tab(Tab::Code),
@@ -782,6 +829,7 @@ impl App {
                 if self.use_theme(&id) {
                     let name = self.t.name.clone();
                     self.m.say(Level::Ok, format!("theme: {name}"));
+                    self.keep_theme();
                 }
             }
             C::ThemeNew { id, from } => {
@@ -796,12 +844,16 @@ impl App {
                 }
             }
             C::Layout(l) => {
-                self.layout = Some(l);
+                self.layout = Some(l.clone());
                 self.load_layout();
                 self.stamp = self.files();
+                if self.live.is_some() {
+                    self.keep_layout(l);
+                }
             }
             C::Trust => m.say(Level::Ok, "trusted: agents may run here"),
             C::Help => m.menu = Some(Menu::help(&self.t, &m.keymap.aliases)),
+            C::Settings => self.open_settings(None),
             C::Quit { .. } | C::LightsOut => self.quit = true,
             // The rest are features of a workspace (features.rs).
             _ => {}
@@ -1013,6 +1065,7 @@ impl App {
                 if self.use_theme(&id) {
                     let name = self.t.name.clone();
                     self.m.say(Level::Ok, format!("theme: {name}"));
+                    self.keep_theme();
                 }
             }
             Run::Type(text) => self.m.cmdline = Some(text),
@@ -1129,6 +1182,8 @@ impl App {
                 let up = ev.kind == MouseEventKind::ScrollUp;
                 let by = if up { -1 } else { 1 };
                 match hit {
+                    Some(Act::Nav(_) | Act::Row(_) | Act::SheetKey(_) | Act::Sheet) if self.m.menu.is_none() => self.sheet_action(if up { "up" } else { "down" }),
+                    Some(Act::Away) if self.m.settings.is_some() && self.m.menu.is_none() => {}
                     Some(Act::Item(_) | Act::Away) => self.menu_move(by),
                     Some(Act::Session(_)) if self.m.menu.is_none() => self.step_session(by),
                     Some(Act::Diagram(_)) => self.m.sel_diagram = (self.m.sel_diagram as isize + by).clamp(0, self.m.diagrams.len() as isize - 1) as usize,
@@ -1159,6 +1214,13 @@ impl App {
             match act {
                 Act::Item(i) => self.menu_run(i),
                 _ => self.close_menu(false),
+            }
+            return;
+        }
+        if self.m.settings.is_some() && !matches!(act, Act::Nav(_) | Act::Row(_) | Act::SheetKey(_)) {
+            // A click beside Settings closes them.
+            if act != Act::Sheet {
+                self.m.settings = None;
             }
             return;
         }
@@ -1211,6 +1273,9 @@ impl App {
                 }
             }
             Act::Key(k) => self.hint(&k),
+            Act::Nav(i) => self.sheet_click(Some(i), None, double),
+            Act::Row(i) => self.sheet_click(None, Some(i), double),
+            Act::SheetKey(a) => self.sheet_action(a),
             Act::Run(c) => self.command(&c),
             Act::AddNode(ty) => {
                 if let Some(d) = self.m.doc.as_mut() {
@@ -1225,7 +1290,7 @@ impl App {
                 }
             }
             // In the app, the program in the pane gets the click.
-            Act::Pane | Act::Answer(_) | Act::Complete(_) | Act::Item(_) | Act::Away => {}
+            Act::Pane | Act::Answer(_) | Act::Complete(_) | Act::Item(_) | Act::Away | Act::Sheet => {}
         }
     }
 }

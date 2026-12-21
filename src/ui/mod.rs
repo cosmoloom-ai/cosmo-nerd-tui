@@ -8,6 +8,7 @@ pub mod layouts;
 pub mod model;
 pub mod mouse;
 pub mod pieces;
+pub mod sheet;
 pub mod snapshot;
 pub mod tree;
 pub mod widgets;

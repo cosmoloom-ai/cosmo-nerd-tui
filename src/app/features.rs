@@ -38,6 +38,8 @@ pub enum Pending {
     Reply(String),
     /// A token, a folder on a machine (extras.rs).
     Extra(super::extras::Ask),
+    /// A row of the Project tab or of Settings (sheets.rs).
+    Sheet(super::sheets::Ask),
 }
 
 /// When a time was, in local time ("2026-12-20 21:08").
@@ -149,7 +151,7 @@ impl App {
     pub(super) fn feature(&mut self, cmd: C) -> Option<C> {
         let Some(l) = self.live.as_mut() else {
             return match cmd {
-                C::Memo(_) | C::AllHands(_) | C::Handoff(_) | C::Restart | C::Model(_) | C::Access(_) | C::Inbox | C::History(_) | C::Tasks | C::Crew { .. } | C::Worktree(_) | C::DropWorktree | C::Changes | C::Commit(_) | C::Push | C::Pull | C::Prs | C::Issues | C::Ci | C::Usage | C::Ports | C::Notes | C::Doctor | C::Settings => {
+                C::Memo(_) | C::AllHands(_) | C::Handoff(_) | C::Restart | C::Model(_) | C::Access(_) | C::Inbox | C::History(_) | C::Tasks | C::Crew { .. } | C::Worktree(_) | C::DropWorktree | C::Changes | C::Commit(_) | C::Push | C::Pull | C::Prs | C::Issues | C::Ci | C::Usage | C::Ports | C::Notes | C::Doctor => {
                     self.m.say(Level::Info, self.t.text("notice.preview_only"));
                     None
                 }
@@ -500,15 +502,7 @@ impl App {
                     },
                 );
             }
-            C::Settings => {
-                let cosmo = cosmo_core::config::AppConfig::dir().join("config.json");
-                let tui = crate::paths::config_file();
-                let items = vec![
-                    MenuItem::new(self.t.text("menu.settings_cosmo"), crate::theme::user::pretty(&cosmo), Some('c'), Run::Do(format!("open {}", cosmo.display()))),
-                    MenuItem::new(self.t.text("menu.settings_tui"), crate::theme::user::pretty(&tui), Some('t'), Run::Do(format!("open {}", tui.display()))),
-                ];
-                self.m.menu = Some(Menu::new(self.t.text("menu.settings"), items, None));
-            }
+            C::Settings => self.open_settings(None),
             other => return Some(other),
         }
         None
@@ -839,6 +833,7 @@ impl App {
                 }
             }
             Pending::Extra(ask) => self.answered_line(ask, line),
+            Pending::Sheet(ask) => self.sheet_line(ask, line),
         }
     }
 }

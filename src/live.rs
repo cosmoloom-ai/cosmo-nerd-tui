@@ -183,6 +183,11 @@ impl Live {
         }
     }
 
+    /// Saved here: not a change to read again.
+    pub fn config_saved(&mut self) {
+        self.config_stamp = config_stamp();
+    }
+
     pub fn reload_config_now(&mut self, m: &mut Model) {
         self.config_stamp = config_stamp();
         let cfg = cosmo_core::config::AppConfig::load();

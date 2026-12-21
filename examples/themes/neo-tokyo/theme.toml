@@ -70,7 +70,7 @@ banner = "TOKYO"                    # big block letters in the cockpit and arcad
 
 # ---- tabs ---------------------------------------------------------------------
 #
-# The four tabs (sessions, code, diagrams, screens): where their bar goes,
+# The five tabs (sessions, code, diagrams, screens, project): where their bar goes,
 # their order, their names. Here they are a column on the left.
 
 [tabs]
@@ -79,8 +79,8 @@ align = "start"                     # start, center, end: where along their bar
 style = "underline"                 # block, underline, brackets: how the open one stands out
 icons = true                        # an icon before each name
 numbers = false                     # 1: 2: … before each name (the keys that open them)
-order = ["sessions", "code", "diagrams", "screens"]  # 1-4 and Tab follow it; leave one out to hide it
-labels = { sessions = "Agents", screens = "Browser" }  # other names
+order = ["sessions", "code", "diagrams", "screens", "project"]  # 1-5 and Tab follow it; leave one out to hide it
+labels = { sessions = "Agents" }    # other names: screens = "…" and so on
 
 # ---- icons ------------------------------------------------------------------
 #

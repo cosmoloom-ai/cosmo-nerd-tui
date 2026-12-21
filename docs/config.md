@@ -3,6 +3,12 @@
 `~/.config/cosmo-nerd-tui/config.toml` (`%APPDATA%\cosmo-nerd-tui\` on
 Windows; `COSMO_NERD_TUI_HOME` moves the folder). Every key is optional.
 
+The settings screen (`,` or `:settings`) changes most of these as you
+watch, and writes them here: only the line it changes, so your comments
+and order stay. The default agent, worktrees and how agents run are
+Cosmo's own settings, shared with the desktop app; the screen saves those
+in Cosmo's settings file as well.
+
 ```toml
 theme = "sakura"                # a theme id (docs/themes.md); orbit if not set
 layout = "mine"                 # instead of the theme's (docs/layouts.md)
@@ -60,9 +66,10 @@ shift), or a name: `enter`, `esc`, `tab`, `space`, `backspace`, `delete`,
 | `command` | `:` | the command line |
 | `help` | `?` | every command |
 | `next_tab`, `prev_tab` | `tab`, `shift+tab` | the next tab, the one before |
-| `tab1` … `tab4` | `1` … `4` | a tab, in the theme's order |
+| `tab1` … `tab5` | `1` … `5` | a tab, in the theme's order |
 | `themes` | `t` | the theme picker |
-| `layout` | `l` | the next layout |
+| `settings` | `,` | the settings |
+| `layout` | none | the settings, at the layout (give it a key to have one) |
 | `new` | `n` | Sessions: hire an agent |
 | `code` | `e` | Sessions: its code, in Neovim |
 | `open_file` | `o` | Code: open a file |
@@ -91,6 +98,20 @@ and `e` renames it.
 | `next_box`, `prev_box` | `n`, `N` | pick the next box, the one before |
 | `left` `right` `up` `down` | arrows | move the picked box |
 
+### `[keys.sheet]`
+
+In the Project tab and the settings, which are a list on the left and
+its page on the right.
+
+| action | default | |
+|---|---|---|
+| `down`, `up` | `j` `down`, `k` `up` | the next row, the one before |
+| `in`, `out` | `l` `right`, `h` `left` | into the page, back to the list; on a choice, the next or the one before |
+| `back` | `esc` | back to the list; from the list, close the settings |
+| `pick` | `enter` `space` | do what the row does: switch it, change it, open it |
+| `add`, `edit`, `delete` | `a`, `e`, `d` `delete` | on pages that have them (requirements, notes, projects) |
+| `make` | `g` | the agent makes what the page is about |
+
 ### `[keys.menu]` and `[keys.question]`
 
 | | action | default |
@@ -106,11 +127,11 @@ A menu item's own letter (shown beside it) picks it too.
 ## `[hints]`
 
 The key hints in the status line, for each tab (`sessions`, `code`,
-`diagrams`, `screens`), in order. They show the keys you set, and a click
+`diagrams`, `screens`, `project`), in order. They show the keys you set, and a click
 on one does what its key does.
 
 `prefix`, `command`, `help`, `new`, `switch`, `pick`, `tabs`, `code`,
-`theme`, `layout`, `quit`, `open_file`, `open`, `add`, `connect`,
+`theme`, `layout`, `settings`, `quit`, `open_file`, `open`, `add`, `connect`,
 `rename`, `type`, `delete`, `arrange`, `undo`, `redo`, `save`, `fit`.
 
 What each hint says is the theme's: `[text.hint]` in a theme

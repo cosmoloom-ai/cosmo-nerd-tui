@@ -38,12 +38,20 @@ pub enum Act {
     Canvas,
     /// Around a menu: a click here closes it.
     Away,
+    /// A sheet's list on the left (Project, Settings).
+    Nav(usize),
+    /// A sheet's row.
+    Row(usize),
+    /// A key at a sheet's foot: as if it was pressed.
+    SheetKey(&'static str),
+    /// Elsewhere in a sheet: the wheel moves the pick there.
+    Sheet,
 }
 
 impl Act {
     /// Lights up under the pointer.
     pub fn button(&self) -> bool {
-        !matches!(self, Act::Pane | Act::Canvas | Act::Away)
+        !matches!(self, Act::Pane | Act::Canvas | Act::Away | Act::Sheet)
     }
 }
 

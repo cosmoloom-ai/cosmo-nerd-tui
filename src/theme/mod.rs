@@ -120,7 +120,7 @@ impl Border {
 }
 
 /// The tabs (Sessions, Code, Diagrams, Screens) by id, in their usual order.
-pub const TAB_IDS: &[&str] = &["sessions", "code", "diagrams", "screens"];
+pub const TAB_IDS: &[&str] = &["sessions", "code", "diagrams", "screens", "project"];
 
 /// Where the tab bar goes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -302,6 +302,11 @@ impl Theme {
     /// A glyph by name ([`glyph_names`]): the theme's own, else the icon set's.
     pub fn glyph(&self, name: &str) -> &str {
         self.glyphs.get(name).map(String::as_str).unwrap_or_else(|| default_glyph(self.icons, name))
+    }
+
+    /// No art (`art = false`): the layouts' art pieces stay empty.
+    pub fn drop_art(&mut self) {
+        self.art.clear();
     }
 
     pub fn art(&self, slot: &str) -> Option<&Art> {
@@ -826,7 +831,7 @@ fn apply_tabs(tabs: &mut Tabs, id: &str, f: &TabsIn, warnings: &mut Vec<String>)
             }
         }
         if v.is_empty() {
-            warn("order names no tab; all four stay".into());
+            warn("order names no tab; all of them stay".into());
         } else {
             tabs.order = v;
         }
@@ -894,7 +899,7 @@ fn read_art(t: &Theme, a: &ArtIn, file: Option<&Path>) -> Result<Option<Art>> {
 pub const GLYPHS: &[&str] = &[
     "agent", "session", "terminal", "worktree", "branch", "folder", "diagram", "code", "neovim", "screen", "radar", "merge", "ok", "warn", "err", "info", "queued", "working",
     "waiting", "waiting_agent", "idle", "done", "failed", "stopped", "node", "edge", "arrow", "bullet", "sep_left", "sep_right", "cap_left", "cap_right",
-    "clock", "cpu", "mic", "search", "plus", "close", "star", "heart", "rocket", "planet", "help", "keyboard", "theme", "browser", "dirty", "ahead",
+    "clock", "cpu", "mic", "search", "plus", "close", "star", "heart", "rocket", "planet", "help", "keyboard", "theme", "browser", "dirty", "ahead", "project",
 ];
 
 pub fn glyph_names() -> &'static [&'static str] {
@@ -914,6 +919,7 @@ fn default_glyph(icons: Icons, name: &str) -> &'static str {
             "code" => "\u{f121}",
             "neovim" => "\u{e62b}",
             "screen" => "\u{f108}",
+            "project" => "\u{f0ae}",
             "radar" => "\u{f0437}",
             "merge" => "\u{e727}",
             "ok" | "done" => "\u{f00c}",
@@ -961,6 +967,7 @@ fn default_glyph(icons: Icons, name: &str) -> &'static str {
             "code" => "⌨",
             "neovim" => "ℕ",
             "screen" => "▭",
+            "project" => "▤",
             "radar" => "◎",
             "merge" => "⑂",
             "ok" | "done" => "✓",
@@ -1006,6 +1013,7 @@ fn default_glyph(icons: Icons, name: &str) -> &'static str {
             "code" => "{}",
             "neovim" => "N",
             "screen" => "[]",
+            "project" => "#",
             "radar" => "(o)",
             "merge" => "Y",
             "ok" | "done" => "+",

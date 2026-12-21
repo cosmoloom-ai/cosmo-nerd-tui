@@ -171,7 +171,7 @@ impl Key {
 }
 
 /// Every action, by section: (section, action, default keys, what it does).
-/// The section is `[keys]` (""), `[keys.diagram]`, `[keys.menu]` or `[keys.question]`.
+/// The section is `[keys]` (""), `[keys.diagram]`, `[keys.sheet]`, `[keys.menu]` or `[keys.question]`.
 pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
     ("", "quit", &["q", "ctrl+c"], "leave"),
     ("", "command", &[":"], "the command line"),
@@ -182,8 +182,10 @@ pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
     ("", "tab2", &["2"], "the second tab"),
     ("", "tab3", &["3"], "the third tab"),
     ("", "tab4", &["4"], "the fourth tab"),
+    ("", "tab5", &["5"], "the fifth tab"),
     ("", "themes", &["t"], "the theme picker (not in Diagrams: there t is the box's type)"),
-    ("", "layout", &["l"], "the next layout"),
+    ("", "settings", &[","], "the settings (:settings)"),
+    ("", "layout", &[], "the settings, at the layout (no key unless you give it one)"),
     ("", "new", &["n"], "Sessions: hire an agent"),
     ("", "code", &["e"], "Sessions: its code, in Neovim"),
     ("", "open_file", &["o"], "Code: open a file"),
@@ -210,6 +212,16 @@ pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
     ("diagram", "right", &["right"], "move the picked box"),
     ("diagram", "up", &["up"], "move the picked box"),
     ("diagram", "down", &["down"], "move the picked box"),
+    ("sheet", "up", &["k", "up"], "Project, Settings: the row before"),
+    ("sheet", "down", &["j", "down"], "the next row"),
+    ("sheet", "in", &["l", "right"], "from the list on the left to its rows; a choice: the next value"),
+    ("sheet", "out", &["h", "left"], "back to the list on the left; a choice: the value before"),
+    ("sheet", "back", &["esc"], "back to the list on the left; there, Settings closes"),
+    ("sheet", "pick", &["enter", "space"], "the row's own action: switch, change, open"),
+    ("sheet", "add", &["a"], "add one (a requirement, a note, a project)"),
+    ("sheet", "edit", &["e"], "edit the picked one"),
+    ("sheet", "delete", &["d", "delete"], "delete the picked one"),
+    ("sheet", "make", &["g"], "have the agent make it (intent, requirements, tasks, a design step)"),
     ("menu", "down", &["j", "down"], "the next item"),
     ("menu", "up", &["k", "up"], "the item before"),
     ("menu", "pick", &["enter"], "pick it"),
@@ -224,6 +236,7 @@ pub const HINTS: &[(&str, &[&str])] = &[
     ("code", &["prefix", "command", "open_file", "tabs", "theme", "quit"]),
     ("diagrams", &["add", "connect", "rename", "type", "delete", "arrange", "undo", "save", "command"]),
     ("screens", &["open", "pick", "tabs", "command", "theme"]),
+    ("project", &["tabs", "command", "settings", "theme", "quit"]),
 ];
 
 /// The hints there are: (hint, the actions whose keys it shows).
@@ -234,7 +247,8 @@ pub const HINT_KEYS: &[(&str, &[&str])] = &[
     ("new", &["new"]),
     ("switch", &["down", "up"]),
     ("pick", &["down", "up"]),
-    ("tabs", &["tab1", "tab2", "tab3", "tab4"]),
+    ("tabs", &["tab1", "tab2", "tab3", "tab4", "tab5"]),
+    ("settings", &["settings"]),
     ("code", &["code"]),
     ("theme", &["themes"]),
     ("layout", &["layout"]),
@@ -319,10 +333,10 @@ impl Keymap {
         set("", keys, &mut warn);
         for (section, v) in keys {
             if let Some(t) = v.as_table() {
-                if ["diagram", "menu", "question"].contains(&section.as_str()) {
+                if ["diagram", "sheet", "menu", "question"].contains(&section.as_str()) {
                     set(section, t, &mut warn);
                 } else {
-                    warn.push(format!("keys.{section}: the sections are diagram, menu and question"));
+                    warn.push(format!("keys.{section}: the sections are diagram, sheet, menu and question"));
                 }
             }
         }
@@ -379,8 +393,8 @@ impl Keymap {
         }
         let actions = HINT_KEYS.iter().find(|(n, _)| *n == hint).map(|(_, a)| *a).unwrap_or(&[]);
         let firsts: Vec<String> = actions.iter().filter_map(|a| self.labels(a).into_iter().next()).collect();
-        if firsts == ["1", "2", "3", "4"] {
-            return "1-4".into();
+        if firsts == ["1", "2", "3", "4", "5"] {
+            return "1-5".into();
         }
         firsts.join("/")
     }
@@ -437,7 +451,7 @@ mod tests {
         assert!(!km.is("quit", KeyCode::Char('q'), KeyModifiers::NONE), "replaced, not added");
         assert_eq!(km.action("diagram", KeyCode::Char('+'), KeyModifiers::NONE), Some("add"));
         assert_eq!(km.hints(Tab::Sessions), vec![("n/k".to_string(), "switch".to_string()), ("^q".to_string(), "quit".to_string())]);
-        assert_eq!(km.hint_label("tabs"), "1-4");
+        assert_eq!(km.hint_label("tabs"), "1-5");
         assert_eq!(km.prefix.label(), "^a");
         assert_eq!(km.aliases.get("ship").map(String::as_str), Some("standup"));
         assert_eq!(warn.len(), 3, "{warn:?}");
@@ -445,6 +459,6 @@ mod tests {
         // The defaults give the hints the app always had.
         let d = Keymap::default();
         let labels: Vec<String> = d.hints(Tab::Sessions).into_iter().map(|(k, _)| k).collect();
-        assert_eq!(labels, ["^\\", ":", "n", "j/k", "1-4", "e", "t", "q"]);
+        assert_eq!(labels, ["^\\", ":", "n", "j/k", "1-5", "e", "t", "q"]);
     }
 }

@@ -134,7 +134,7 @@ cyan white`, and the same with `bright_` in front.
 
 ## `[tabs]`
 
-Where the four tabs (`sessions`, `code`, `diagrams`, `screens`) go, in
+Where the five tabs (`sessions`, `code`, `diagrams`, `screens`, `project`) go, in
 what order, and what they are called.
 
 ```toml

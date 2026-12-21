@@ -38,6 +38,9 @@ pub fn draw(t: &Theme, l: &Layout, m: &Model, area: Rect, buf: &mut Buffer) {
         let look = pieces::BarLook { left: t.tabs.position == TabPos::Left, align: t.tabs.align, wish: (false, true), fill_bg: true };
         pieces::tab_bar(t, m, bar, look, buf);
     }
+    if let Some(s) = &m.settings {
+        super::sheet::overlay(t, s, &m.keymap, area, buf, &m.hits, m.anim());
+    }
     if let Some(text) = &m.cmdline {
         let dots;
         let text = if m.secret {
@@ -52,7 +55,7 @@ pub fn draw(t: &Theme, l: &Layout, m: &Model, area: Rect, buf: &mut Buffer) {
         widgets::menu(t, mn, area, buf, &m.hits);
     }
     if let Some(q) = &m.modal {
-        widgets::modal(t, q, area, buf, m.secs, &m.hits);
+        widgets::modal(t, q, area, buf, m.anim(), &m.hits);
     }
     if let Some((level, text, until)) = &m.toast
         && m.secs < *until
@@ -162,6 +165,7 @@ fn node(t: &Theme, m: &Model, n: &Node, area: Rect, buf: &mut Buffer, screen: (u
             Tab::Code => 1,
             Tab::Diagrams => 2,
             Tab::Screens => 3,
+            Tab::Project => 4,
         };
         if let Some(c) = n.children.get(i) {
             node(t, m, c, area, buf, screen);
@@ -311,7 +315,7 @@ mod tests {
         for (id, _) in crate::theme::BUILTIN {
             let t = Theme::builtin(id).unwrap();
             for layout in crate::theme::LAYOUTS {
-                for tab in [Tab::Sessions, Tab::Code, Tab::Diagrams, Tab::Screens] {
+                for tab in [Tab::Sessions, Tab::Code, Tab::Diagrams, Tab::Screens, Tab::Project] {
                     let mut m = Model::demo(tab, 1.3);
                     for (w, h) in [(1, 1), (8, 3), (20, 5), (40, 10), (60, 16), (80, 24), (100, 30), (140, 42), (220, 60)] {
                         let area = Rect::new(0, 0, w, h);
@@ -336,13 +340,13 @@ mod tests {
     fn every_layout_is_clickable() {
         let t = Theme::builtin("orbit").unwrap();
         for layout in crate::theme::LAYOUTS {
-            for tab in [Tab::Sessions, Tab::Code, Tab::Diagrams, Tab::Screens] {
+            for tab in [Tab::Sessions, Tab::Code, Tab::Diagrams, Tab::Screens, Tab::Project] {
                 let m = Model::demo(tab, 0.);
                 let area = Rect::new(0, 0, 140, 42);
                 let mut buf = Buffer::empty(area);
                 draw_named(&t, layout, &m, area, &mut buf);
                 let all: Vec<Act> = m.hits.all().into_iter().map(|(_, a)| a).collect();
-                for want in [Tab::Sessions, Tab::Code, Tab::Diagrams, Tab::Screens] {
+                for want in [Tab::Sessions, Tab::Code, Tab::Diagrams, Tab::Screens, Tab::Project] {
                     assert!(all.contains(&Act::Tab(want)), "{layout}/{tab:?}: no {want:?} tab to click");
                 }
                 assert!(all.iter().any(|a| matches!(a, Act::Key(_))), "{layout}/{tab:?}: no key hints to click");
@@ -391,7 +395,7 @@ mod tests {
                     t.tabs.align = Some(TabAlign::Center);
                 }
                 for layout in ["orbit", "cockpit", "arcade", "zen"] {
-                    for tab in [Tab::Sessions, Tab::Code, Tab::Diagrams, Tab::Screens] {
+                    for tab in [Tab::Sessions, Tab::Code, Tab::Diagrams, Tab::Screens, Tab::Project] {
                         for secs in [0., 1.3] {
                             let mut out = vec![];
                             for (w, h) in [(30, 8), (50, 14), (70, 20), (80, 24), (100, 30), (119, 33), (120, 36), (140, 42), (160, 50), (220, 60)] {

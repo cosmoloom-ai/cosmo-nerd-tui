@@ -119,7 +119,7 @@ pub const VARS: &[(&str, &str)] = &[
     ("height", "the container's height"),
     ("cols", "the screen's width"),
     ("rows", "the screen's height"),
-    ("tab", "the open tab: sessions, code, diagrams, screens"),
+    ("tab", "the open tab: sessions, code, diagrams, screens, project"),
     ("sessions", "how many sessions there are"),
     ("working", "sessions working"),
     ("needs", "sessions that need you"),
@@ -169,6 +169,7 @@ pub fn tab_id(t: Tab) -> &'static str {
         Tab::Code => "code",
         Tab::Diagrams => "diagrams",
         Tab::Screens => "screens",
+        Tab::Project => "project",
     }
 }
 
@@ -762,7 +763,7 @@ impl Layout {
         // main's options, then the theme's for that kind.
         root.walk_mut(&mut |n| {
             if n.kind == "main" && n.children.is_empty() {
-                n.children = ["terminal", "editor", "diagram", "screens"]
+                n.children = ["terminal", "editor", "diagram", "screens", "project"]
                     .iter()
                     .map(|k| {
                         let mut c = Node::new(k);

@@ -20,8 +20,8 @@ cosmo-nerd-tui layout new mine zen        # or of any other layout
 ```
 
 That writes `~/.config/cosmo-nerd-tui/layouts/mine.layout`. Use it with
-`layout = "mine"` in `config.toml`, `:layout mine` in the app (or `l`,
-which goes through every layout), or from a theme. Keep the app running
+`layout = "mine"` in `config.toml`, `:layout mine` in the app (or the
+settings, `,`, which go through every layout), or from a theme. Keep the app running
 while you edit: every save redraws it. A file saved half-written keeps the
 last good layout on screen and says which line is wrong.
 
@@ -114,14 +114,15 @@ tabs are a mistake.
 | `blank` | empty space | |
 
 `main` holds one piece for each tab (`terminal`, `editor`, `diagram`,
-`screens`) and passes its options to them. To set up a tab yourself, use
-a `switch` instead:
+`screens`, `project`) and passes its options to them. To set up a tab
+yourself, use a `switch` instead:
 
 ```
 switch
   terminal if tab == sessions frame=off wrap
   editor if tab == code
   diagram if tab == diagrams inspector=off
+  project if tab == project
   screens
 ```
 

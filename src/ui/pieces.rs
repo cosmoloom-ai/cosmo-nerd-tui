@@ -52,11 +52,12 @@ pub const CONTAINER_OPTS: &[(&str, &str)] = &[("gap", "cells between the pieces 
 const NO: &[(&str, &str)] = &[];
 
 pub const PIECES: &[Piece] = &[
-    Piece { name: "main", about: "the open tab: terminal, editor, diagram or screens", opts: &[("cursor", "terminal: the agent's cursor"), ("wrap", "terminal: wrap long lines"), ("inspector", "diagram: the inspector beside the canvas")], panel: None, inline: false },
+    Piece { name: "main", about: "the open tab: terminal, editor, diagram, screens or project", opts: &[("cursor", "terminal: the agent's cursor"), ("wrap", "terminal: wrap long lines"), ("inspector", "diagram: the inspector beside the canvas")], panel: None, inline: false },
     Piece { name: "terminal", about: "the selected agent's screen", opts: &[("cursor", "the agent's blinking cursor (on)"), ("wrap", "wrap long lines (off)")], panel: Some(("{agent} · {title}", "terminal", true)), inline: false },
     Piece { name: "editor", about: "Neovim, in the selected worktree", opts: NO, panel: Some(("Neovim · {code_branch} · {file}", "neovim", true)), inline: false },
     Piece { name: "diagram", about: "the open diagram: drag boxes, right click, scroll to zoom", opts: &[("inspector", "what is picked, and add buttons, beside it when wide enough (on)")], panel: Some(("{diagram} · {kind}", "diagram", true)), inline: false },
     Piece { name: "screens", about: "the screens, opened in your browser", opts: NO, panel: Some(("Screens", "screen", true)), inline: false },
+    Piece { name: "project", about: "the project: the plan, API contracts, memory, skills, notes", opts: NO, panel: Some(("Project", "project", true)), inline: false },
     Piece { name: "sessions", about: "every session, two lines each", opts: NO, panel: Some(("Sessions {count}", "session", false)), inline: false },
     Piece { name: "crew", about: "sessions as numbered seats with a context gauge", opts: NO, panel: Some(("Crew", "agent", false)), inline: false },
     Piece { name: "cards", about: "sessions as player cards in a row", opts: NO, panel: None, inline: false },
@@ -277,11 +278,12 @@ pub fn natural(t: &Theme, m: &Model, n: &Node, across: bool) -> Option<u16> {
 
 // ---- tabs ---------------------------------------------------------------------------
 
-const TABS: [(Tab, &str, &str, &str); 4] = [
+const TABS: [(Tab, &str, &str, &str); 5] = [
     (Tab::Sessions, "sessions", "Sessions", "session"),
     (Tab::Code, "code", "Code", "code"),
     (Tab::Diagrams, "diagrams", "Diagrams", "diagram"),
     (Tab::Screens, "screens", "Screens", "screen"),
+    (Tab::Project, "project", "Project", "project"),
 ];
 
 /// The tabs in the theme's order: the tab, its name, its icon.
@@ -495,7 +497,7 @@ pub fn spans(t: &Theme, m: &Model, n: &Node) -> (Vec<Span<'static>>, Vec<Option<
             none(widgets::segments(t, &parts).spans)
         }
         "stats" => none(vec![
-            state_mark(t, State::Working, m.secs),
+            state_mark(t, State::Working, m.anim()),
             Span::styled(format!(" {}  ", m.working()), fg(t, "fg")),
             Span::styled(format!("{} {}  ", t.glyph("waiting"), m.needs_you()), fg(t, if m.needs_you() > 0 { "warn" } else { "dim" })),
             Span::styled(format!("{} ", m.clock), fg(t, "dim")),
@@ -614,10 +616,11 @@ pub fn draw(t: &Theme, m: &Model, n: &Node, area: Rect, buf: &mut Buffer) {
         "editor" => editor(t, m, area, buf),
         "diagram" => diagram(t, m, n, area, buf),
         "screens" => screens(t, m, area, buf),
+        "project" => super::sheet::draw(t, &m.project, &m.keymap, area, buf, &m.hits, m.anim()),
         "sessions" => {
             let mut lines = vec![];
             for (i, s) in m.sessions.iter().enumerate() {
-                lines.extend(session_lines(t, s, area.width, i == m.selected, m.secs));
+                lines.extend(session_lines(t, s, area.width, i == m.selected, m.anim()));
                 rows_hit(m, area, i as u16 * 2, 2, Act::Session(i));
             }
             Paragraph::new(lines).render(area, buf);
@@ -667,7 +670,7 @@ pub fn draw(t: &Theme, m: &Model, n: &Node, area: Rect, buf: &mut Buffer) {
             let slot = n.opt("slot").unwrap_or("mascot");
             let bubble = n.flag("bubble") != Some(false) && area.height > 2;
             let art_area = if bubble { Rect { height: area.height - 2, ..area } } else { area };
-            widgets::art(t, slot, art_area, buf, m.secs);
+            widgets::art(t, slot, art_area, buf, m.anim());
             if bubble {
                 // Orbit says what is going on.
                 let var = |k: &str| var(t, m, k);
@@ -681,17 +684,17 @@ pub fn draw(t: &Theme, m: &Model, n: &Node, area: Rect, buf: &mut Buffer) {
             }
         }
         "art" => {
-            widgets::art(t, n.arg.as_deref().unwrap_or("mascot"), area, buf, m.secs);
+            widgets::art(t, n.arg.as_deref().unwrap_or("mascot"), area, buf, m.anim());
         }
         "banner" => {
             let text = n.opt("text").and_then(|s| fill_in(t, m, s)).unwrap_or_else(|| m.workspace.clone());
-            widgets::banner(t, &text, area, buf, m.secs);
+            widgets::banner(t, &text, area, buf, m.anim());
         }
         "ticker" => {
             fill(buf, area, t, "accent");
             let text: String = m.notices.iter().map(|(_, s)| format!("  {}  {}", t.glyph("star"), t.title(s))).collect();
             let speed = n.num("speed").unwrap_or(8) as f64;
-            let shift = (m.secs * speed) as usize % text.chars().count().max(1);
+            let shift = (m.anim() * speed) as usize % text.chars().count().max(1);
             let looped: String = text.chars().chain(text.chars()).skip(shift).take(area.width as usize).collect();
             Line::from(vec![Span::styled(looped, on(t, "fg", "accent").add_modifier(Modifier::BOLD))]).render(area, buf);
         }
@@ -795,7 +798,7 @@ fn terminal(t: &Theme, m: &Model, n: &Node, area: Rect, buf: &mut Buffer) {
     if row < area.y + area.height
         && let Some(c) = buf.cell_mut((area.x + 1, row))
     {
-        let blink = ((m.secs * 2.) as u64).is_multiple_of(2);
+        let blink = ((m.anim() * 2.) as u64).is_multiple_of(2);
         if blink {
             c.set_symbol("█").set_fg(t.c("accent").color());
         }
@@ -938,7 +941,7 @@ fn diagram(t: &Theme, m: &Model, n: &Node, inner: Rect, buf: &mut Buffer) {
     // In a panel, the canvas takes the padding on its left too.
     let framed = !matches!(n.opt("frame"), Some("off" | "none"));
     let canvas_area = if framed { Rect { x: canvas_area.x.saturating_sub(1), width: canvas_area.width + 1, ..canvas_area } } else { canvas_area };
-    canvas::draw(t, doc, canvas_area, buf, m.secs);
+    canvas::draw(t, doc, canvas_area, buf, m.anim());
     m.canvas.set(canvas_area);
     m.hits.add(canvas_area, Act::Canvas);
     if side.width == 0 {
@@ -1022,7 +1025,7 @@ fn crew(t: &Theme, m: &Model, inner: Rect, buf: &mut Buffer) {
         lines.push(
             Line::from(vec![
                 Span::styled(format!("{:02} ", i + 1), fg(t, if sel { "accent2" } else { "faint" }).add_modifier(Modifier::BOLD)),
-                state_mark(t, s.state, m.secs),
+                state_mark(t, s.state, m.anim()),
                 Span::raw(" "),
                 Span::styled(cut(&t.title(&s.title), (inner.width as usize).saturating_sub(6)), fg(t, "fg").add_modifier(if sel { Modifier::BOLD } else { Modifier::empty() })),
             ])
@@ -1052,7 +1055,7 @@ fn cards(t: &Theme, m: &Model, cards: Rect, buf: &mut Buffer) {
         let r = Rect { x, y: cards.y, width: cw - 1, height: cards.height };
         m.hits.add(r, Act::Session(i));
         let sel = i == m.selected;
-        let blink = ((m.secs * 2.) as u64).is_multiple_of(2);
+        let blink = ((m.anim() * 2.) as u64).is_multiple_of(2);
         let border = if sel && blink { "accent" } else if sel { "accent2" } else { "border" };
         let b = ratatui::widgets::Block::default().borders(ratatui::widgets::Borders::ALL).border_set(t.border().set()).border_style(fg(t, border)).style(on(t, "fg", if sel { "raised" } else { "surface" }));
         let inner = b.inner(r).inner(Margin { horizontal: 1, vertical: 0 });
@@ -1062,7 +1065,7 @@ fn cards(t: &Theme, m: &Model, cards: Rect, buf: &mut Buffer) {
         bar.extend(widgets::meter(t, hp, (inner.width as usize).saturating_sub(4).min(12), if hp < 0.3 { "err" } else { "ok" }));
         let player = t.text_with("cards.player", &|k| if k == "n" { Some((i + 1).to_string()) } else { None });
         let lines = vec![
-            Line::from(vec![Span::styled(format!("{player} "), fg(t, "accent").add_modifier(Modifier::BOLD)), state_mark(t, s.state, m.secs), Span::styled(format!(" {}", t.title(&state_label(t, s.state))), fg(t, s.state.look().1))]),
+            Line::from(vec![Span::styled(format!("{player} "), fg(t, "accent").add_modifier(Modifier::BOLD)), state_mark(t, s.state, m.anim()), Span::styled(format!(" {}", t.title(&state_label(t, s.state))), fg(t, s.state.look().1))]),
             Line::styled(cut(&s.title, inner.width as usize), fg(t, "fg").add_modifier(Modifier::BOLD)),
             Line::styled(cut(&t.title(&s.agent), inner.width as usize), fg(t, "accent2")),
             Line::from(bar),
@@ -1098,7 +1101,7 @@ fn worldmap(t: &Theme, m: &Model, n: &Node, inner: Rect, buf: &mut Buffer) {
     let h = lines.len() as u16;
     Paragraph::new(lines).render(inner, buf);
     if n.flag("art") != Some(false) && inner.height > h + 12 {
-        widgets::art(t, "mascot", Rect { y: inner.y + h + 1, height: inner.height - h - 1, ..inner }, buf, m.secs);
+        widgets::art(t, "mascot", Rect { y: inner.y + h + 1, height: inner.height - h - 1, ..inner }, buf, m.anim());
     }
 }
 
@@ -1109,7 +1112,7 @@ fn status(t: &Theme, m: &Model, n: &Node, area: Rect, buf: &mut Buffer) {
         "arcade" => {
             // Insert coin.
             fill(buf, area, t, "bg");
-            let blink = ((m.secs * 1.5) as u64).is_multiple_of(2);
+            let blink = ((m.anim() * 1.5) as u64).is_multiple_of(2);
             let press = t.text("status.press_start");
             let mut v = vec![Span::styled(if blink { format!(" ▶ {press} ") } else { format!("   {press} ") }, fg(t, "accent").add_modifier(Modifier::BOLD)), Span::raw("  ")];
             let (h, a) = hint_spans(t, m, "arcade");

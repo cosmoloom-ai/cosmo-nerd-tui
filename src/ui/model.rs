@@ -110,6 +110,9 @@ pub enum Tab {
     Code,
     Diagrams,
     Screens,
+    /// The design: Plan (Manifest, Intent, Requirements, the design steps,
+    /// Tasks), API contracts, memory, skills and notes.
+    Project,
 }
 
 /// A question: a title, lines, and the keys that answer it.
@@ -405,6 +408,12 @@ pub struct Model {
     pub cursor: std::cell::Cell<Option<(u16, u16)>>,
     /// What a pane shows when it has no program: (title, lines).
     pub pane_note: Option<(String, Vec<String>)>,
+    /// Nothing moves (`animations = false`).
+    pub still: bool,
+    /// The Project tab.
+    pub project: super::sheet::Sheet,
+    /// Settings, over everything while open.
+    pub settings: Option<super::sheet::Sheet>,
 }
 
 /// Who gets the keys: Cosmo, or the program in a pane (the prefix key
@@ -520,6 +529,9 @@ impl Model {
             prefix: false,
             cursor: Default::default(),
             pane_note: None,
+            still: false,
+            project: demo_project(),
+            settings: None,
         };
         m.set_tab(tab);
         m
@@ -541,13 +553,52 @@ impl Model {
         m.screens.clear();
         m.notices.clear();
         m.doc = None;
+        m.project = super::sheet::Sheet::default();
         m
+    }
+
+    /// The time animations are drawn at: still when they are off.
+    pub fn anim(&self) -> f64 {
+        if self.still { 0.0 } else { self.secs }
     }
 
     /// Show another tab (its key hints come with it).
     pub fn set_tab(&mut self, tab: Tab) {
         self.tab = tab;
         self.hints = self.keymap.hints(tab);
+    }
+}
+
+/// A made-up Project tab: the Plan open at its Requirements.
+fn demo_project() -> super::sheet::Sheet {
+    use super::sheet::{NavRow, Row, Sheet};
+    let nav = |id: &str, label: &str, depth: u16, icon: &'static str, count: &str| NavRow { id: id.into(), label: label.into(), depth, icon, count: count.into() };
+    Sheet {
+        title: "Project".into(),
+        nav: vec![
+            nav("plan", "Plan", 0, "project", ""),
+            nav("manifest", "Manifest", 1, "", "14"),
+            nav("intent", "Intent", 1, "", "✓"),
+            nav("requirements", "Requirements", 1, "", "6"),
+            nav("step.architecture", "Architecture", 1, "", ""),
+            nav("tasks", "Tasks", 1, "", "4"),
+            nav("contracts", "API Contracts", 0, "code", "1"),
+            nav("memory", "Memory", 0, "folder", "3"),
+            nav("skills", "Skills", 0, "star", "12"),
+        ],
+        nav_sel: 3,
+        in_rows: true,
+        rows: vec![
+            Row::heading("Must"),
+            Row::item("R-001", "R-001  Sign in with email and a one-time code", "functional", "Given a known email, a code arrives within a minute and signs the user in."),
+            Row::item("R-002", "R-002  Sessions refresh before they expire", "functional", ""),
+            Row::item("R-003", "R-003  Pages load in under 300 ms at p95", "non-functional", ""),
+            Row::heading("Should"),
+            Row::item("R-004", "R-004  Dark mode follows the system", "functional", ""),
+        ],
+        sel: 1,
+        busy: None,
+        keys: vec![("make", "write them from the intent".into()), ("add", "add".into()), ("edit", "edit".into()), ("pick", "priority".into()), ("delete", "delete".into())],
     }
 }
 

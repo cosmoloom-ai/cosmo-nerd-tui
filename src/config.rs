@@ -66,6 +66,38 @@ impl Config {
         crate::core::keymap::Keymap::from_config(&self.keys, &self.hints, &self.aliases, &self.prefix)
     }
 
+    /// Sets one setting in `config.toml` (`["layout"]`, `["keys", "diagram",
+    /// "add"]`), keeping the rest of the file and its comments; `None`
+    /// takes it out.
+    pub fn write(at: &[&str], value: Option<toml_edit::Item>) -> anyhow::Result<()> {
+        let path = paths::config_file();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(anyhow::anyhow!("{}: {e}", path.display())),
+        };
+        let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+        let Some((last, tables)) = at.split_last() else { return Ok(()) };
+        let mut table = doc.as_table_mut();
+        for name in tables {
+            let entry = table.entry(name).or_insert_with(|| {
+                let mut t = toml_edit::Table::new();
+                t.set_implicit(true);
+                toml_edit::Item::Table(t)
+            });
+            table = entry.as_table_mut().ok_or_else(|| anyhow::anyhow!("{}: {name} is not a table", path.display()))?;
+        }
+        match value {
+            Some(v) => _ = table.insert(last, v),
+            None => _ = table.remove(last),
+        }
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        std::fs::write(&path, doc.to_string())?;
+        Ok(())
+    }
+
     pub fn save(&self) -> anyhow::Result<()> {
         let path = paths::config_file();
         if let Some(d) = path.parent() {
@@ -79,6 +111,29 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_setting_is_written_and_the_comments_stay() {
+        let _g = paths::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("cnt-cfg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // SAFETY: tests that change the config folder hold paths::TEST_LOCK.
+        unsafe { std::env::set_var(paths::ENV, &dir) };
+        std::fs::write(paths::config_file(), "# mine\ntheme = \"kosmos\" # the dark one\n").unwrap();
+        Config::write(&["layout"], Some(toml_edit::value("zen"))).unwrap();
+        Config::write(&["keys", "diagram", "add"], Some(toml_edit::value(toml_edit::Array::from_iter(["+"])))).unwrap();
+        let text = std::fs::read_to_string(paths::config_file()).unwrap();
+        assert!(text.contains("# mine") && text.contains("# the dark one"), "{text}");
+        let c: Config = toml::from_str(&text).unwrap();
+        assert_eq!((c.theme.as_str(), c.layout.as_deref()), ("kosmos", Some("zen")));
+        assert!(c.keys["diagram"]["add"].as_array().is_some(), "{text}");
+        Config::write(&["layout"], None).unwrap();
+        let c: Config = toml::from_str(&std::fs::read_to_string(paths::config_file()).unwrap()).unwrap();
+        assert_eq!(c.layout, None);
+        // SAFETY: as above.
+        unsafe { std::env::remove_var(paths::ENV) };
+        _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_partial_file_keeps_the_other_defaults() {

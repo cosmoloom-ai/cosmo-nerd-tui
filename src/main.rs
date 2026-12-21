@@ -66,8 +66,9 @@ fn main() -> Result<()> {
         Some("code") => Tab::Code,
         Some("diagrams") => Tab::Diagrams,
         Some("screens") => Tab::Screens,
+        Some("project") => Tab::Project,
         Some("sessions") | None => Tab::Sessions,
-        Some(other) => bail!("no tab named {other}: sessions, code, diagrams or screens"),
+        Some(other) => bail!("no tab named {other}: sessions, code, diagrams, screens or project"),
     };
     let theme = opt("--theme").unwrap_or(config.theme.clone());
     let preview = args.iter().any(|a| a == "--preview");
@@ -258,6 +259,7 @@ fn keys_command() -> Result<()> {
             "code" => Tab::Code,
             "diagrams" => Tab::Diagrams,
             "screens" => Tab::Screens,
+            "project" => Tab::Project,
             _ => Tab::Sessions,
         };
         let ids: Vec<String> = km.hints(t).into_iter().map(|(_, h)| format!("{h:?}")).collect();

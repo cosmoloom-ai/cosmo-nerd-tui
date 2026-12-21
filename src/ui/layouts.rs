@@ -49,7 +49,9 @@ pub fn draw(t: &Theme, l: &Layout, m: &Model, area: Rect, buf: &mut Buffer) {
         } else {
             text
         };
-        widgets::command_line(t, text, m.prompt.as_deref(), area, buf, &m.hits);
+        let word = text.split_whitespace().next().unwrap_or("");
+        let sel = if m.complete_for == word { m.complete_sel } else { 0 };
+        widgets::command_line(t, text, m.prompt.as_deref(), sel, area, buf, &m.hits, &m.cursor);
     }
     if let Some(mn) = &m.menu {
         widgets::menu(t, mn, area, buf, &m.hits);

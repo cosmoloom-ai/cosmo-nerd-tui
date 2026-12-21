@@ -96,9 +96,9 @@ tabs are a mistake.
 | `radar` | where two worktrees change the same file | |
 | `diagrams` | the diagrams, and a new one | |
 | `tabs` | the tabs: a row, or a column when taller than one line | `numbers`, `icons`, `short`, `side` |
-| `status` | the mode, the key hints and the context | `style` (bar, arcade, vim), `context` (on) |
-| `mode` | where the keyboard goes: AGENT, NVIM … | `style` (badge, vim) |
-| `hints` | the key hints | `style` |
+| `status` | the mode, the key hints and the context | `style` (bar, arcade, vim), `chips` (the mode and keys on a block of colour), `context` (on) |
+| `mode` | where the keyboard goes: AGENT, NVIM … | `style` (plain, badge, vim) |
+| `hints` | the key hints | `style` (bar, chips, arcade, vim) |
 | `context` | the selected session's context, as a meter | `width` |
 | `segments` | powerline segments | `show` (logo, workspace, branch) |
 | `stats` | working, needing you, the clock | |

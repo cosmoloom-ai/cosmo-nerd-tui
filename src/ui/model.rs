@@ -370,6 +370,12 @@ pub struct Model {
     pub keymap: crate::core::keymap::Keymap,
     /// The command line being typed (after `:`), when open.
     pub cmdline: Option<String>,
+    /// The picked command in the list under it, and the word it was
+    /// picked for (another word starts from the top again).
+    pub complete_sel: usize,
+    /// Tab leaves Neovim's Normal mode for the next tab (`normal_mode_tabs`).
+    pub normal_tabs: bool,
+    pub complete_for: String,
     /// What the command line asks for instead of a command (a reply).
     pub prompt: Option<String>,
     /// What is typed is a secret (a token): shown as dots.
@@ -510,6 +516,9 @@ impl Model {
             keymap: Default::default(),
             canvas: Default::default(),
             cmdline: None,
+            complete_sel: 0,
+            normal_tabs: true,
+            complete_for: String::new(),
             prompt: None,
             secret: false,
             code_branch: None,
@@ -566,6 +575,9 @@ impl Model {
     pub fn set_tab(&mut self, tab: Tab) {
         self.tab = tab;
         self.hints = self.keymap.hints(tab);
+        if !self.normal_tabs {
+            self.hints.retain(|(_, id)| id != "next_tab");
+        }
     }
 }
 

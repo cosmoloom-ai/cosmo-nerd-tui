@@ -450,6 +450,11 @@ impl Live {
     }
 
     /// The program in the focused pane gets a key.
+    /// The Code tab's Neovim's mode, asked now (see `Editor::mode`).
+    pub fn editor_mode(&self, m: &Model) -> Option<(String, bool)> {
+        self.editors.get(&self.code_root(m))?.mode()
+    }
+
     pub fn key_to_pane(&mut self, m: &Model, key: &crate::core::keys::Key) {
         match m.focus {
             Focus::Agent => {

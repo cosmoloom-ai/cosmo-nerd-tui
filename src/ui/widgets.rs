@@ -210,8 +210,10 @@ pub fn centered(text: Line<'static>, area: Rect, buf: &mut Buffer) {
     Paragraph::new(text).alignment(Alignment::Center).render(area, buf);
 }
 
-/// The command line over the bottom row, with what it could complete to.
-pub fn command_line(t: &Theme, text: &str, prompt: Option<&str>, area: Rect, buf: &mut Buffer, hits: &Hits) {
+/// The command line over the bottom row, with what it could complete to
+/// (`sel` is the one picked). The terminal's own cursor stands at its end.
+#[allow(clippy::too_many_arguments)]
+pub fn command_line(t: &Theme, text: &str, prompt: Option<&str>, sel: usize, area: Rect, buf: &mut Buffer, hits: &Hits, cursor: &std::cell::Cell<Option<(u16, u16)>>) {
     if area.height < 2 {
         return;
     }
@@ -219,36 +221,67 @@ pub fn command_line(t: &Theme, text: &str, prompt: Option<&str>, area: Rect, buf
     ratatui::widgets::Clear.render(row, buf);
     fill(buf, row, t, "bg");
     let lead = prompt.map_or(":".to_string(), |p| format!("{p} "));
-    Line::from(vec![Span::styled(lead, fg(t, "accent").add_modifier(Modifier::BOLD)), Span::styled(text.to_string(), fg(t, "fg")), Span::styled("█", fg(t, "accent"))]).render(row, buf);
+    // The end of a long line stays in sight.
+    let room = (row.width as usize).saturating_sub(lead.width() + 1);
+    let mut shown_text = text.to_string();
+    while shown_text.width() > room {
+        shown_text.remove(0);
+    }
+    Line::from(vec![Span::styled(lead.clone(), fg(t, "accent").add_modifier(Modifier::BOLD)), Span::styled(shown_text.clone(), fg(t, "fg"))]).render(row, buf);
+    cursor.set(Some((row.x + (lead.width() + shown_text.width()) as u16, row.y)));
     let word = text.split_whitespace().next().unwrap_or("");
     if text.contains(' ') || prompt.is_some() {
         return;
     }
     let found = crate::core::commands::complete(word);
-    let shown: Vec<_> = found.iter().take(8).collect();
-    if shown.is_empty() {
+    if found.is_empty() {
         return;
     }
-    let w = 78.min(area.width);
+    let sel = sel.min(found.len() - 1);
+    // As many as fit above the line, scrolled to the picked one.
+    let fit = (area.height.saturating_sub(3) as usize).clamp(1, 12);
+    let top = (sel + 1).saturating_sub(fit);
+    let shown: Vec<_> = found.iter().enumerate().skip(top).take(fit).collect();
+    let alias_of = |s: &crate::core::commands::Spec| s.aliases.iter().find(|a| a.starts_with(word) && !s.name.starts_with(word)).map(|a| format!("({a})")).unwrap_or_default();
+    // Measured on the whole list, so it keeps its size while it scrolls.
+    let name_w = found.iter().map(|s| s.name.width()).max().unwrap_or(0) + 2;
+    let alias_w = found.iter().map(|s| alias_of(s).width()).max().unwrap_or(0);
+    let alias_w = if alias_w > 0 { alias_w + 2 } else { 0 };
+    let text_w = found.iter().map(|s| s.summary.width()).max().unwrap_or(0);
+    // Wide enough for the longest description, as the screen allows.
+    let w = ((1 + name_w + alias_w + text_w + 1 + 2) as u16).min(area.width);
     let h = (shown.len() as u16 + 2).min(area.height - 1);
     let r = Rect { x: area.x, y: row.y - h, width: w, height: h };
     ratatui::widgets::Clear.render(r, buf);
-    let block = Block::default().borders(Borders::ALL).border_set(t.border().set()).border_style(fg(t, "border_focus")).style(on(t, "fg", "raised"));
+    let more = if found.len() > fit { format!(" {}/{} ", sel + 1, found.len()) } else { String::new() };
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_set(t.border().set())
+        .border_style(fg(t, "border_focus"))
+        .style(on(t, "fg", "raised"))
+        .title_bottom(Line::from(Span::styled(more, fg(t, "faint"))).right_aligned());
     let inner = block.inner(r);
     block.render(r, buf);
-    for (i, s) in shown.iter().enumerate().take(inner.height as usize) {
-        hits.add(Rect { y: inner.y + i as u16, height: 1, ..inner }, Act::Complete(s.name.to_string()));
+    for (n, (_, s)) in shown.iter().enumerate().take(inner.height as usize) {
+        hits.add(Rect { y: inner.y + n as u16, height: 1, ..inner }, Act::Complete(s.name.to_string()));
     }
+    let room = (inner.width as usize).saturating_sub(1 + name_w + alias_w);
     let lines: Vec<Line> = shown
         .iter()
-        .enumerate()
         .map(|(i, s)| {
-            let alias = s.aliases.iter().find(|a| a.starts_with(word) && !s.name.starts_with(word)).map(|a| format!(" ({a})")).unwrap_or_default();
-            let st = if i == 0 { on(t, "fg", "selection") } else { Style::default() };
+            let picked = *i == sel;
+            let st = if picked { on(t, "fg", "selection") } else { Style::default() };
+            let mut about = s.summary.to_string();
+            if about.width() > room {
+                while about.width() + 1 > room && !about.is_empty() {
+                    about.pop();
+                }
+                about.push('…');
+            }
             Line::from(vec![
-                Span::styled(format!(" {:<9}", s.name), fg(t, if i == 0 { "accent" } else { "fg" }).add_modifier(Modifier::BOLD)),
-                Span::styled(format!("{:<13}", alias), fg(t, "faint")),
-                Span::styled(s.summary.to_string(), fg(t, "dim")),
+                Span::styled(format!(" {:<name_w$}", s.name), fg(t, if picked { "accent" } else { "fg" }).add_modifier(Modifier::BOLD)),
+                Span::styled(format!("{:<alias_w$}", alias_of(s)), fg(t, "faint")),
+                Span::styled(about, fg(t, "dim")),
             ])
             .style(st)
         })

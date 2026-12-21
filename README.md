@@ -125,7 +125,10 @@ click connects, `x` deletes, `L` lays it out, `u` undoes.
 
 Agent terminals and Neovim get every key. Cosmo's own keys come after a
 prefix, `ctrl+\` (set `prefix` in `config.toml`); `ctrl+\` twice sends it
-through. Every key can be changed in `config.toml`
+through. In the Code tab, while Neovim is in Normal mode, `Tab` and
+`shift+Tab` go to the next tab and the one before without the prefix;
+while you type (Insert mode, the command line) they stay Neovim's
+(`normal_mode_tabs = false` turns this off). Every key can be changed in `config.toml`
 ([docs/config.md](docs/config.md)). `:` opens a Vim-style command line,
 with completion, and takes aliases of your own:
 

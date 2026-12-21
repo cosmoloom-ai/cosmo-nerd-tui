@@ -71,6 +71,7 @@ fn run_loop(app: &mut App, mouse: bool, fps: u32) -> Result<()> {
         while !app.quit {
             app.m.secs = app.start.elapsed().as_secs_f64();
             app.m.still = app.cfg.as_ref().is_some_and(|c| !c.animations);
+            app.m.normal_tabs = app.cfg.as_ref().is_none_or(|c| c.normal_mode_tabs);
             app.finish_jobs();
             app.project_tick();
             app.control();
@@ -266,6 +267,14 @@ impl App {
                 }
             } else if is_prefix {
                 self.m.prefix = true;
+                return;
+            } else if self.m.focus == Focus::Editor
+                && self.m.normal_tabs
+                && (self.m.keymap.is("next_tab", ev.code, ev.modifiers) || self.m.keymap.is("prev_tab", ev.code, ev.modifiers))
+                && l.editor_mode(&self.m).is_some_and(|(mode, waiting)| mode == "n" && !waiting)
+            {
+                // Neovim's Normal mode: nobody is typing, the tab keys are Cosmo's.
+                self.key(ev.code, ev.modifiers);
                 return;
             } else {
                 if let Some(k) = core::keys::Key::from_event(&ev) {
@@ -534,6 +543,34 @@ impl App {
             return;
         }
         if let Some(text) = self.m.cmdline.as_mut() {
+            // The list under the line: what is picked, for the word typed.
+            let word = text.split_whitespace().next().unwrap_or("").to_string();
+            if self.m.complete_for != word {
+                self.m.complete_for = word.clone();
+                self.m.complete_sel = 0;
+            }
+            let listed = if text.contains(' ') || self.pending.is_some() { Vec::new() } else { core::commands::complete(&word) };
+            let ctrl = mods.contains(KeyModifiers::CONTROL);
+            let picked = listed.get(self.m.complete_sel.min(listed.len().saturating_sub(1))).map(|s| s.name);
+            match code {
+                KeyCode::Up | KeyCode::Down if !listed.is_empty() => {
+                    let n = listed.len();
+                    self.m.complete_sel = if code == KeyCode::Up { (self.m.complete_sel + n - 1) % n } else { (self.m.complete_sel + 1) % n };
+                    return;
+                }
+                KeyCode::Char('p' | 'n') if ctrl && !listed.is_empty() => {
+                    let n = listed.len();
+                    self.m.complete_sel = if code == KeyCode::Char('p') { (self.m.complete_sel + n - 1) % n } else { (self.m.complete_sel + 1) % n };
+                    return;
+                }
+                KeyCode::Enter if picked.is_some() && (self.m.complete_sel > 0 || !word.is_empty() && core::commands::lookup(&word).is_none() && !self.m.keymap.aliases.contains_key(&word)) => {
+                    // Another one picked, or a word that is not a command: the picked one.
+                    let name = picked.unwrap_or_default();
+                    return self.click(Act::Complete(name.to_string()), 0, 0, false);
+                }
+                _ => {}
+            }
+            let Some(text) = self.m.cmdline.as_mut() else { return };
             match code {
                 KeyCode::Esc => {
                     self.m.cmdline = None;
@@ -545,8 +582,8 @@ impl App {
                 KeyCode::Backspace => _ = text.pop(),
                 KeyCode::Tab if self.pending.is_some() => {}
                 KeyCode::Tab => {
-                    if let Some(first) = core::commands::complete(text).first() {
-                        *text = first.name.to_string();
+                    if let Some(name) = picked {
+                        *text = name.to_string();
                     }
                 }
                 // The shell's own: ctrl+u clears the line, ctrl+w the last word.

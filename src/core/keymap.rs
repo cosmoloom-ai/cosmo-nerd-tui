@@ -233,7 +233,7 @@ pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
 /// The hints each tab shows, by default.
 pub const HINTS: &[(&str, &[&str])] = &[
     ("sessions", &["prefix", "command", "new", "switch", "tabs", "code", "theme", "quit"]),
-    ("code", &["prefix", "command", "open_file", "tabs", "theme", "quit"]),
+    ("code", &["next_tab", "prefix", "command", "open_file", "tabs", "theme", "quit"]),
     ("diagrams", &["add", "connect", "rename", "type", "delete", "arrange", "undo", "save", "command"]),
     ("screens", &["open", "pick", "tabs", "command", "theme"]),
     ("project", &["tabs", "command", "settings", "theme", "quit"]),
@@ -248,6 +248,7 @@ pub const HINT_KEYS: &[(&str, &[&str])] = &[
     ("switch", &["down", "up"]),
     ("pick", &["down", "up"]),
     ("tabs", &["tab1", "tab2", "tab3", "tab4", "tab5"]),
+    ("next_tab", &["next_tab"]),
     ("settings", &["settings"]),
     ("code", &["code"]),
     ("theme", &["themes"]),

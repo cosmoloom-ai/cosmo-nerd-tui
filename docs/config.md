@@ -14,6 +14,7 @@ theme = "sakura"                # a theme id (docs/themes.md); orbit if not set
 layout = "mine"                 # instead of the theme's (docs/layouts.md)
 prefix = "ctrl+\\"              # the key before Cosmo's own while an agent or Neovim has the keyboard
 editor = "nvim"                 # the Neovim the Code tab runs
+normal_mode_tabs = true         # in Neovim's Normal mode Tab and shift+Tab change tabs
 agent = "claude_code"           # what new sessions start with (claude_code, codex, gemini …)
 worktrees = true                # each new session in its own git worktree
 mouse = true                    # click, drag, scroll

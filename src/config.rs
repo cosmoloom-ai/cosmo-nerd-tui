@@ -32,6 +32,9 @@ pub struct Config {
     pub prefix: String,
     /// The Neovim the Code tab runs.
     pub editor: String,
+    /// In Neovim's Normal mode the tab keys (Tab, shift+Tab) move between
+    /// the TUI's tabs; while you type (Insert mode) they stay Neovim's.
+    pub normal_mode_tabs: bool,
     /// What keys do: `quit = ["q", "ctrl+c"]`; `[keys.diagram]`,
     /// `[keys.menu]`, `[keys.question]` for those places.
     pub keys: toml::Table,
@@ -43,7 +46,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { theme: "orbit".into(), layout: None, animations: true, fps: 12, art: true, worktrees: true, agent: None, live_reload: true, mouse: true, prefix: "ctrl+\\".into(), editor: "nvim".into(), keys: Default::default(), hints: HashMap::new(), aliases: HashMap::new() }
+        Config { theme: "orbit".into(), layout: None, animations: true, fps: 12, art: true, worktrees: true, agent: None, live_reload: true, mouse: true, prefix: "ctrl+\\".into(), editor: "nvim".into(), normal_mode_tabs: true, keys: Default::default(), hints: HashMap::new(), aliases: HashMap::new() }
     }
 }
 

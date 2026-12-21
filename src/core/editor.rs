@@ -125,6 +125,17 @@ impl Editor {
         out.trim().parse().map_err(|_| anyhow!("Neovim answered {out:?}"))
     }
 
+    /// Its mode now (`n` Normal, `i` Insert, `v`, `c` …) and whether it
+    /// waits for more of a key sequence; None when it does not answer
+    /// within a few milliseconds. Asked on its socket directly: starting
+    /// a `--remote-expr` client for every key would be far too slow.
+    pub fn mode(&self) -> Option<(String, bool)> {
+        let socket = self.socket.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || _ = tx.send(get_mode(&socket)));
+        rx.recv_timeout(std::time::Duration::from_millis(120)).ok().flatten()
+    }
+
     /// Ask it to quit; it stays (and says why) when something is unsaved.
     pub fn quit(&self) -> Result<()> {
         self.remote(&["--remote-send", "<C-\\><C-N><Cmd>qa<CR>"]).map(|_| ())
@@ -157,6 +168,54 @@ impl Drop for Editor {
     }
 }
 
+/// `nvim_get_mode` over msgpack-RPC: `[0, 1, "nvim_get_mode", []]`, and
+/// from the answer `[1, 1, nil, {"mode": …, "blocking": …}]` the two fields.
+fn get_mode(socket: &str) -> Option<(String, bool)> {
+    use std::io::{Read, Write};
+    const ASK: &[u8] = b"\x94\x00\x01\xadnvim_get_mode\x90";
+    let mut conn = connect(socket)?;
+    conn.write_all(ASK).ok()?;
+    let mut got = Vec::new();
+    let mut chunk = [0u8; 256];
+    loop {
+        if let Some(answer) = read_mode(&got) {
+            return Some(answer);
+        }
+        let n = conn.read(&mut chunk).ok()?;
+        if n == 0 || got.len() > 4096 {
+            return None;
+        }
+        got.extend_from_slice(&chunk[..n]);
+    }
+}
+
+/// The mode and blocking fields, once the answer has both.
+fn read_mode(b: &[u8]) -> Option<(String, bool)> {
+    let find = |key: &[u8]| b.windows(key.len()).position(|w| w == key).map(|p| p + key.len());
+    let at = find(b"\xa4mode")?;
+    let len = (*b.get(at)? & 0x1f) as usize;
+    if b.get(at)? & 0xe0 != 0xa0 {
+        return None;
+    }
+    let mode = String::from_utf8_lossy(b.get(at + 1..at + 1 + len)?).into_owned();
+    let blocking = match *b.get(find(b"\xa8blocking")?)? {
+        0xc3 => true,
+        0xc2 => false,
+        _ => return None,
+    };
+    Some((mode, blocking))
+}
+
+#[cfg(unix)]
+fn connect(socket: &str) -> Option<std::os::unix::net::UnixStream> {
+    std::os::unix::net::UnixStream::connect(socket).ok()
+}
+
+#[cfg(windows)]
+fn connect(socket: &str) -> Option<std::fs::File> {
+    std::fs::OpenOptions::new().read(true).write(true).open(socket).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,6 +230,16 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         false
+    }
+
+    #[test]
+    fn the_mode_is_read_from_an_answer() {
+        // [1, 1, nil, {"mode": "no", "blocking": true}], in pieces.
+        let answer = b"\x94\x01\x01\xc0\x82\xa4mode\xa2no\xa8blocking\xc3";
+        assert_eq!(read_mode(&answer[..9]), None, "not all there yet");
+        assert_eq!(read_mode(answer), Some(("no".to_string(), true)));
+        let other_order = b"\x94\x01\x01\xc0\x82\xa8blocking\xc2\xa4mode\xa1i";
+        assert_eq!(read_mode(other_order), Some(("i".to_string(), false)));
     }
 
     fn key(name: &str, text: Option<&str>) -> Key {
@@ -206,7 +275,14 @@ mod tests {
         e.open(&b, Some(30)).unwrap();
         assert!(wait_for(&mut e, "line number 30", 5), "the second file shows at its line");
 
-        for (name, text) in [("i", Some("i")), ("x", Some("x")), ("escape", None)] {
+        assert_eq!(e.mode(), Some(("n".to_string(), false)), "Normal mode, asked on the socket");
+        e.key(&key("i", Some("i")));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while e.mode().is_none_or(|m| m.0 != "i") && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(e.mode().map(|m| m.0).as_deref(), Some("i"), "Insert mode once i is typed");
+        for (name, text) in [("x", Some("x")), ("escape", None)] {
             e.key(&key(name, text));
         }
         let deadline = Instant::now() + Duration::from_secs(5);

@@ -68,9 +68,9 @@ pub const PIECES: &[Piece] = &[
     Piece { name: "radar", about: "where two worktrees change the same file", opts: NO, panel: Some(("Radar", "radar", false)), inline: false },
     Piece { name: "diagrams", about: "the diagrams, and a new one", opts: NO, panel: Some(("Diagrams", "diagram", false)), inline: false },
     Piece { name: "tabs", about: "the tabs: a row, or a column when taller than one line", opts: &[("numbers", "1: 2: … before the names"), ("icons", "an icon before the names"), ("short", "four-letter names"), ("side", "in a column: the side its rule is on, left or right")], panel: None, inline: true },
-    Piece { name: "status", about: "the mode, key hints and context", opts: &[("style", "bar, arcade or vim"), ("context", "the selected session's context on the right (on)")], panel: None, inline: false },
-    Piece { name: "mode", about: "where the keyboard goes (AGENT, NVIM …)", opts: &[("style", "badge or vim")], panel: None, inline: true },
-    Piece { name: "hints", about: "the key hints", opts: &[("style", "bar, arcade or vim")], panel: None, inline: true },
+    Piece { name: "status", about: "the mode, key hints and context", opts: &[("style", "bar, arcade or vim"), ("chips", "bar: the mode and the keys on a block of colour (off: coloured letters)"), ("context", "the selected session's context on the right (on)")], panel: None, inline: false },
+    Piece { name: "mode", about: "where the keyboard goes (AGENT, NVIM …)", opts: &[("style", "plain, badge (on a block of colour) or vim")], panel: None, inline: true },
+    Piece { name: "hints", about: "the key hints", opts: &[("style", "bar, chips (keys on a block of colour), arcade or vim")], panel: None, inline: true },
     Piece { name: "context", about: "the selected session's context, as a meter", opts: &[("width", "the meter's cells (12)")], panel: None, inline: true },
     Piece { name: "segments", about: "powerline segments: the app, workspace, branch", opts: &[("show", "which, in order: logo, workspace, branch")], panel: None, inline: true },
     Piece { name: "stats", about: "working, needing you, the clock", opts: NO, panel: None, inline: true },
@@ -519,7 +519,8 @@ pub fn spans(t: &Theme, m: &Model, n: &Node) -> (Vec<Span<'static>>, Vec<Option<
         ]),
         "mode" => none(match n.opt("style") {
             Some("vim") => vec![Span::styled(format!("-- {} -- ", mode(t, m)), fg(t, "accent").add_modifier(Modifier::BOLD))],
-            _ => vec![Span::styled(format!(" {} ", mode(t, m)), on(t, "bg", "accent").add_modifier(Modifier::BOLD)), Span::raw(" ")],
+            Some("badge") => vec![Span::styled(format!(" {} ", mode(t, m)), on(t, "bg", "accent").add_modifier(Modifier::BOLD)), Span::raw(" ")],
+            _ => vec![Span::styled(format!(" {} ", mode(t, m)), fg(t, "accent").add_modifier(Modifier::BOLD)), Span::raw("  ")],
         }),
         "hints" => hint_spans(t, m, n.opt("style").unwrap_or("bar")),
         "context" => none(context_spans(t, m, n.num("width").unwrap_or(12) as usize)),
@@ -556,9 +557,13 @@ fn hint_spans(t: &Theme, m: &Model, style: &str) -> (Vec<Span<'static>>, Vec<Opt
                 v.push(Span::styled(k.replace("ctrl+", "^"), fg(t, "fg")));
                 v.push(Span::styled(format!(" {what}  "), fg(t, "dim")));
             }
-            _ => {
+            "chips" => {
                 v.push(Span::styled(format!(" {k} "), on(t, "bg", "dim").add_modifier(Modifier::BOLD)));
                 v.push(Span::styled(format!(" {what}  "), fg(t, "dim")));
+            }
+            _ => {
+                v.push(Span::styled(k.clone(), fg(t, "accent").add_modifier(Modifier::BOLD)));
+                v.push(Span::styled(format!(" {what}   "), fg(t, "dim")));
             }
         }
     }
@@ -1148,8 +1153,12 @@ fn status(t: &Theme, m: &Model, n: &Node, area: Rect, buf: &mut Buffer) {
         }
         _ => {
             fill(buf, area, t, "surface");
-            let mut v = vec![Span::styled(format!(" {} ", mode(t, m)), on(t, "bg", "accent").add_modifier(Modifier::BOLD)), Span::raw(" ")];
-            let (h, a) = hint_spans(t, m, "bar");
+            // Blocks of colour fill the whole height of a line, which some
+            // terminals make tall: by default the letters carry the colour.
+            let chips = n.flag("chips") == Some(true);
+            let badge = if chips { on(t, "bg", "accent") } else { fg(t, "accent") };
+            let mut v = vec![Span::styled(format!(" {} ", mode(t, m)), badge.add_modifier(Modifier::BOLD)), Span::raw(if chips { " " } else { "  " })];
+            let (h, a) = hint_spans(t, m, if chips { "chips" } else { "bar" });
             v.extend(h);
             let mut acts = vec![None, None];
             acts.extend(a);

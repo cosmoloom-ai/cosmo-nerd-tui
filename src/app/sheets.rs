@@ -1082,6 +1082,7 @@ impl App {
             }
             "editor" => {
                 rows.push(Row::input("editor", t.text("settings.editor"), cfg.editor.clone(), t.text("settings.editor_about")));
+                rows.push(Row::toggle("normal_mode_tabs", t.text("settings.normal_mode_tabs"), cfg.normal_mode_tabs, t.text("settings.normal_mode_tabs_about")));
                 rows.push(Row::input("prefix", t.text("settings.prefix"), self.m.keymap.prefix.label(), t.text("settings.prefix_about")));
             }
             "keys" => {
@@ -1241,6 +1242,7 @@ impl App {
                 _ = if on { ratatui::crossterm::execute!(out, ratatui::crossterm::event::EnableMouseCapture) } else { ratatui::crossterm::execute!(out, ratatui::crossterm::event::DisableMouseCapture) };
             }
             "live_reload" => self.save_setting(&["live_reload"], v(), |c| c.live_reload = on),
+            "normal_mode_tabs" => self.save_setting(&["normal_mode_tabs"], v(), |c| c.normal_mode_tabs = on),
             "worktrees" => {
                 self.save_setting(&["worktrees"], v(), |c| c.worktrees = on);
                 self.save_cosmo(|c| c.worktree_by_default = on);

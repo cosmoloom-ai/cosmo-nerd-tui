@@ -63,6 +63,11 @@ uses. The first agent you hire asks whether the folder is trusted (agents
 run commands in it). The Code tab runs your Neovim in the selected
 worktree; the Screens tab opens a screen in your default browser.
 
+`n` on the Sessions or Code tab lists every session there is to start:
+the agents (installed ones first; `1`…`9` or `enter` starts one and opens
+its chat to write in), a terminal (`s`), a crew (`c`) and a past Claude
+Code or Codex conversation to resume (`r`).
+
 A session opens as a chat, as in the desktop app: what you sent, the
 agent's answers (Markdown, code in boxes), its tool calls folded into
 steps, the changes it made, its plan, and what it waits on as a card.
@@ -77,6 +82,17 @@ instead (and back);
 agents Cosmo cannot read a record of (`:shell`, some CLIs) open in their
 terminal, and a terminal comes forward by itself while the agent asks
 something on its own screen.
+
+`/` in the chat lists the agent's slash commands and skills, as the
+desktop app does: its own (`/compact`, `/clear`, `/review` …), your
+commands (`.claude/commands`, Codex's prompts) with their descriptions
+and arguments, and the skills it can use. Letters narrow the list, the
+arrows move in it, `tab` (or `enter` on a word only begun) puts the
+command in. Some are Cosmo's: `/model` lists the agent's models and the
+one picked takes over (at once when the agent can switch while it runs,
+else from its next start; `/model NAME` does it directly), `/fork` opens
+a copy of the chat from the latest answer, `/btw question` asks beside
+the chat in a fork, `/exit` stops the agent. The rest go to the agent.
 
 The Project tab (`5`) is the desktop app's Project section. Its Plan goes
 step by step: the Manifest (the rules agents follow, by the kind of

@@ -186,7 +186,7 @@ pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
     ("", "themes", &["t"], "the theme picker (not in Diagrams: there t is the box's type)"),
     ("", "settings", &[","], "the settings (:settings)"),
     ("", "layout", &[], "the settings, at the layout (no key unless you give it one)"),
-    ("", "new", &["n"], "Sessions: hire an agent"),
+    ("", "new", &["n"], "Sessions, Code: a new session (an agent, a terminal, a crew, a past one)"),
     ("", "code", &["e"], "Sessions: its code, in Neovim"),
     ("", "open_file", &["o"], "Code: open a file"),
     ("", "focus", &["enter"], "into the tab's pane (the chat, the agent's terminal, Neovim); on Worktrees its menu; Screens: open in the browser"),

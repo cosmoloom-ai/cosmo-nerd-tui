@@ -86,7 +86,7 @@ shift), or a name: `enter`, `esc`, `tab`, `space`, `backspace`, `delete`,
 | `themes` | `t` | the theme picker |
 | `settings` | `,` | the settings |
 | `layout` | none | the settings, at the layout (give it a key to have one) |
-| `new` | `n` | Sessions: hire an agent |
+| `new` | `n` | Sessions, Code: a new session: an agent (its chat opens), a terminal, a crew, a past conversation |
 | `code` | `e` | Sessions: its code, in Neovim |
 | `open_file` | `o` | Code: open a file |
 | `down`, `up` | `j` `down`, `k` `up` | in the panel picked: the next session or worktree, the one before; Screens, Diagrams too |
@@ -140,10 +140,13 @@ nothing is written.
 |---|---|---|
 | `send` | `enter` | send the message (to a question waiting: your answer) |
 | `newline` | `alt+enter` `shift+enter` `ctrl+j` | a new line (`shift+enter` only where the terminal reports it) |
-| `older`, `newer` | `up`, `down` | with nothing written: what you sent before; in a message: the line above, below |
+| `older`, `newer` | `up`, `down` | with nothing written: what you sent before; in a message: the line above, below; with the `/` list open: in it |
 | `scroll_up`, `scroll_down` | `pageup` `shift+up`, `pagedown` `shift+down` | scroll the chat |
 | `allow`, `deny` | `y`, `n` | with nothing written: answer the card that waits |
 
+`/` opens the agent's commands and skills: `tab` (or `send` on a word only
+begun) puts the picked one in, `leave` closes the list. `/model`, `/fork`,
+`/btw`, `/side` and `/exit` are done by Cosmo (see the README).
 `ctrl+c` asks whether to leave Cosmo, as everywhere (what is written stays);
 `ctrl+w` and `ctrl+u` delete a word and the line, `ctrl+a` and `ctrl+e`
 go to the line's start and end. Out of the chat, the main keys have

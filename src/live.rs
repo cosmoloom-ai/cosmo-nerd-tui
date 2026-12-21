@@ -612,6 +612,12 @@ impl Live {
         let rev = self.e.orch.chat_revision(id);
         if let Some(c) = m.chat.as_mut() {
             c.agent = r.agent.label().to_string();
+            if c.kind != Some(r.agent) || c.cwd != r.cwd {
+                c.kind = Some(r.agent);
+                c.cwd = r.cwd.clone();
+                c.slash_all = None;
+            }
+            c.model = r.model.clone();
             c.state = r.state;
             c.started = r.started;
             c.last_line = r.last_line.clone();

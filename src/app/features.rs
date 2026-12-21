@@ -122,7 +122,7 @@ impl App {
     }
 
     /// A session just started: shown on the Sessions tab.
-    fn show_session(&mut self, id: String) {
+    pub(super) fn show_session(&mut self, id: String) {
         if let Some(l) = self.live.as_mut() {
             l.ids.insert(0, id);
         }
@@ -609,6 +609,15 @@ impl App {
                 self.m.sel_diagram = n;
             }
             "palette-settings" => self.open_settings(Some(arg)),
+            // A model picked from `/model`: "set-model RUN MODEL".
+            "set-model" => {
+                if let Some((run, model)) = arg.split_once(' ') {
+                    let (run, model) = (run.to_string(), model.trim().to_string());
+                    self.set_model(&run, &model);
+                }
+            }
+            // From the new-session list: an agent, its chat at once.
+            "new-session" => self.command(&format!("hire {arg}")),
             "open" => self.open_in_editor(Path::new(arg), None),
             "resume" => {
                 let Some(s) = self.lists.history.get(n).cloned() else { return };

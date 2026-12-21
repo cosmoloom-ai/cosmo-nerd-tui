@@ -9,6 +9,7 @@ use super::widgets::{fg, fill, on};
 use crate::theme::Theme;
 use cosmo_core::orchestrator::RunState;
 use cosmo_core::orchestrator::ChatView;
+use cosmo_core::session::composer::{self, SlashItem, SlashKind};
 use cosmo_core::session::{ChatEntry, ChatItem, DiffLineKind, PermissionState, StepStatus, ToolStatus};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -33,6 +34,16 @@ pub struct Chat {
     pub run: String,
     /// The agent's name, for "Message Claude Code".
     pub agent: String,
+    /// Which agent, and where it works: its `/` commands and skills.
+    pub kind: Option<cosmo_core::providers::AgentKind>,
+    pub cwd: std::path::PathBuf,
+    /// The model it runs, for the `/model` list.
+    pub model: String,
+    /// The `/` picker while a `/word` is being written: the rows shown and
+    /// the one picked.
+    pub slash: Option<(Vec<SlashItem>, usize)>,
+    /// Every `/` row of this agent, read once.
+    pub slash_all: Option<Vec<SlashItem>>,
     pub view: Option<ChatView>,
     pub state: RunState,
     pub started: i64,
@@ -88,6 +99,58 @@ impl Chat {
             ChatItem::Ask { item, options, state: PermissionState::Pending, .. } => Some(Waiting::Choice { item: item.clone(), options: options.clone() }),
             _ => None,
         })
+    }
+
+    // ---- the `/` picker ------------------------------------------------------------
+
+    /// The `/word` the cursor is in (at the start or after a space).
+    pub fn slash_token(&self) -> Option<composer::Token> {
+        composer::token_at(&self.draft, self.at(), '/')
+    }
+
+    /// The picker for what is written now: the agent's commands and skills
+    /// that match the `/word` at the cursor, or none.
+    pub fn update_slash(&mut self) {
+        let Some(tok) = self.slash_token() else {
+            self.slash = None;
+            return;
+        };
+        if self.slash_all.is_none() {
+            let rows = match self.kind {
+                Some(k) => composer::slash_items(k, &composer::Places::user(&self.cwd)),
+                None => vec![],
+            };
+            self.slash_all = Some(rows);
+        }
+        let rows = composer::filter_slash(self.slash_all.as_deref().unwrap_or_default(), &tok.query, 50);
+        if rows.is_empty() {
+            self.slash = None;
+            return;
+        }
+        let sel = self.slash.as_ref().map_or(0, |(_, s)| *s).min(rows.len() - 1);
+        self.slash = Some((rows, sel));
+    }
+
+    /// Up / Down in the picker.
+    pub fn slash_step(&mut self, by: isize) {
+        if let Some((rows, sel)) = self.slash.as_mut() {
+            *sel = (*sel as isize + by).rem_euclid(rows.len().max(1) as isize) as usize;
+        }
+    }
+
+    /// The picked row in place of the `/word` (and a space after it).
+    pub fn slash_pick(&mut self) {
+        let (Some(tok), Some((rows, sel))) = (self.slash_token(), self.slash.take()) else { return };
+        let Some(row) = rows.get(sel) else { return };
+        let (text, at) = composer::replace_token(&self.draft, &tok, self.at(), &row.insert);
+        self.cur = text[..at].chars().count();
+        self.draft = text;
+    }
+
+    /// The `/word` written is the picked row's whole name.
+    pub fn slash_complete(&self) -> bool {
+        let (Some(tok), Some((rows, sel))) = (self.slash_token(), self.slash.as_ref()) else { return false };
+        rows.get(*sel).is_some_and(|r| r.name == tok.query)
     }
 
     // ---- the message being written ------------------------------------------------
@@ -195,6 +258,7 @@ impl Chat {
     /// The message, taken out of the box.
     pub fn take(&mut self) -> String {
         self.cur = 0;
+        self.slash = None;
         std::mem::take(&mut self.draft)
     }
 
@@ -270,11 +334,55 @@ pub fn draw(w: &Words, c: &Chat, area: Rect, buf: &mut Buffer, hits: &super::mou
         let r = Rect { y: talk.y + talk.height / 2, height: 1, ..talk };
         Line::from(Span::styled(note, fg(t, "faint"))).centered().render(r, buf);
     }
+    if let Some((rows, sel)) = c.slash.as_ref().filter(|_| focused) {
+        slash_box(w, rows, *sel, talk, buf);
+    }
     if scroll > 0 {
         // Scrolled back: how to come down again.
         let note = format!(" {} ", w.with("scrolled", &[("n", scroll.to_string())]));
         let x = talk.right().saturating_sub(note.width() as u16);
         buf.set_stringn(x, talk.bottom().saturating_sub(1), &note, note.width(), on(t, "bg", "dim"));
+    }
+}
+
+/// The `/` picker over the bottom of the conversation, above the box:
+/// the agent's commands, then its skills, the picked one lit.
+fn slash_box(w: &Words, rows: &[SlashItem], sel: usize, talk: Rect, buf: &mut Buffer) {
+    let t = w.t;
+    const SHOWN: usize = 8;
+    let n = rows.len().min(SHOWN);
+    let h = (n + 1) as u16;
+    if talk.height < h + 1 || talk.width < 20 {
+        return;
+    }
+    let area = Rect { y: talk.bottom() - h, height: h, ..talk };
+    // Over the conversation: what was drawn there goes first.
+    ratatui::widgets::Clear.render(area, buf);
+    fill(buf, area, t, "surface");
+    let top = (sel + 1).saturating_sub(SHOWN);
+    let more = rows.len().saturating_sub(SHOWN);
+    let title = if more > 0 { format!(" {} · {} ", w.text("slash_title"), w.with("slash_more", &[("n", more.to_string())])) } else { format!(" {} ", w.text("slash_title")) };
+    buf.set_stringn(area.x, area.y, "─".repeat(area.width as usize), area.width as usize, on(t, "border", "surface"));
+    buf.set_stringn(area.x + 2, area.y, &title, area.width.saturating_sub(4) as usize, on(t, "dim", "surface"));
+    let name_w = rows.iter().map(|r| r.name.width() + 1 + if r.hint.is_empty() { 0 } else { r.hint.width() + 1 }).max().unwrap_or(8).min(area.width as usize / 2);
+    for (i, r) in rows.iter().enumerate().skip(top).take(SHOWN) {
+        let y = area.y + 1 + (i - top) as u16;
+        let picked = i == sel;
+        let (fg_c, bg_c) = if picked { ("bg", "accent") } else { ("fg", "surface") };
+        let line = Rect { y, height: 1, ..area };
+        buf.set_style(line, on(t, fg_c, bg_c));
+        let lead = if r.kind == SlashKind::Skill { r.insert.chars().next().unwrap_or('/') } else { '/' };
+        let mut name = format!(" {lead}{}", r.name);
+        if !r.hint.is_empty() {
+            name.push(' ');
+            name.push_str(&r.hint);
+        }
+        let name = clip(&name, name_w + 1);
+        let pad = (name_w + 2).saturating_sub(name.width());
+        let tag = if r.kind == SlashKind::Skill { format!("{} · ", w.text("slash_skill")) } else { String::new() };
+        let desc = clip(&format!("{tag}{}", r.description), (area.width as usize).saturating_sub(name_w + 4));
+        let desc_c = if picked { "bg" } else { "dim" };
+        Line::from(vec![Span::styled(name, on(t, fg_c, bg_c).add_modifier(Modifier::BOLD)), Span::styled(" ".repeat(pad), on(t, fg_c, bg_c)), Span::styled(desc, on(t, desc_c, bg_c))]).render(line, buf);
     }
 }
 
@@ -796,6 +904,9 @@ pub fn demo() -> Chat {
     ];
     let mut c = Chat::new("r1");
     c.agent = "Claude Code".into();
+    // Its `/` list: Claude Code's commands, and your own (read, never written).
+    c.kind = Some(cosmo_core::providers::AgentKind::CLAUDE_CODE);
+    c.cwd = std::env::temp_dir().join("cosmo-nerd-tui-preview");
     c.state = RunState::Working;
     c.last_line = "Running cargo test auth".into();
     c.view = Some(ChatView { revision: 1, entries: entries.into(), source: ChatSource::ClaudeTranscript, queued: vec![], queued_ids: vec![], queue_paused: false, usage: None });
@@ -805,6 +916,43 @@ pub fn demo() -> Chat {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn row(name: &str, kind: SlashKind) -> SlashItem {
+        let lead = if kind == SlashKind::Skill { "$" } else { "/" };
+        SlashItem { name: name.into(), description: format!("{name} it"), hint: String::new(), kind, insert: format!("{lead}{name}") }
+    }
+
+    /// `/` opens the picker, letters narrow it, Tab puts the picked row in
+    /// place of the word; a word written whole counts as picked.
+    #[test]
+    fn the_slash_picker_completes_a_word() {
+        let mut c = Chat { slash_all: Some(vec![row("model", SlashKind::Command), row("memory", SlashKind::Command), row("pdf", SlashKind::Skill)]), ..Chat::new("r") };
+        c.insert("/");
+        c.update_slash();
+        assert_eq!(c.slash.as_ref().map(|(r, _)| r.len()), Some(3));
+        c.insert("me");
+        c.update_slash();
+        assert_eq!(c.slash.as_ref().map(|(r, _)| r.iter().map(|i| i.name.as_str()).collect::<Vec<_>>()), Some(vec!["memory"]));
+        c.backspace();
+        c.update_slash();
+        c.slash_step(1);
+        assert!(!c.slash_complete());
+        c.slash_pick();
+        assert_eq!((c.draft.as_str(), c.cur), ("/memory ", 8));
+        c.update_slash();
+        assert!(c.slash.is_none());
+        // In the middle of a message, after a space; a skill's own sign.
+        c.set_draft("look at this /pd".into());
+        c.update_slash();
+        c.slash_pick();
+        assert_eq!(c.draft, "look at this $pdf ");
+        c.set_draft("/model".into());
+        c.update_slash();
+        assert!(c.slash_complete());
+        c.set_draft("a/b".into());
+        c.update_slash();
+        assert!(c.slash.is_none());
+    }
 
     #[test]
     fn the_cursor_is_found_in_wrapped_rows() {

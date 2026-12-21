@@ -6,7 +6,7 @@
 
 use super::App;
 use crate::ui::chat::Waiting;
-use crate::ui::model::Level;
+use crate::ui::model::{Level, Menu, MenuItem, Run};
 use cosmo_core::session;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -38,8 +38,25 @@ impl App {
         // With nothing written, the tab keys and the command line are too.
         let typed = matches!(code, KeyCode::Char(_)) && !ctrl && !alt;
         let quit = !typed && km.is("quit", code, mods);
+        // The `/` picker, while open, has the arrows, Tab, Enter and Esc.
+        let picking = c.slash.is_some();
+        let before = (c.draft.clone(), c.cur);
         let todo = if quit || (empty && (km.is("next_tab", code, mods) || km.is("prev_tab", code, mods) || km.is("command", code, mods))) {
             Do::Cosmo
+        } else if picking && (act == Some("older") || act == Some("newer")) {
+            c.slash_step(if act == Some("older") { -1 } else { 1 });
+            Do::Nothing
+        } else if picking && code == KeyCode::Tab && !ctrl && !alt {
+            c.slash_pick();
+            Do::Nothing
+        } else if picking && act == Some("send") && !c.slash_complete() {
+            // A word only begun: the picked row in its place. Written whole,
+            // Enter sends it.
+            c.slash_pick();
+            Do::Nothing
+        } else if picking && km.is("leave", code, mods) {
+            c.slash = None;
+            Do::Nothing
         } else if act == Some("newline") {
             c.insert("\n");
             Do::Nothing
@@ -135,8 +152,17 @@ impl App {
             c.scroll = 0;
             c.recall = None;
         }
+        if (c.draft.as_str(), c.cur) != (before.0.as_str(), before.1) {
+            c.update_slash();
+        }
         if matches!(todo, Do::Leave) {
             self.m.leave();
+            return true;
+        }
+        // The chat's own commands and `/model` are Cosmo's to do.
+        if let Do::Send(text) = &todo
+            && self.chat_command(&run, text)
+        {
             return true;
         }
         let Some(l) = self.live.as_mut() else { return !matches!(todo, Do::Cosmo) };
@@ -159,7 +185,81 @@ impl App {
     pub(super) fn chat_paste(&mut self, text: &str) {
         if let Some(c) = self.m.chat.as_mut() {
             c.insert(&text.replace("\r\n", "\n").replace('\r', "\n"));
+            c.update_slash();
         }
+    }
+
+    /// A message that is a command of the chat itself, done here as the
+    /// desktop app does: `/fork`, `/btw` and `/side` (a fork), `/exit` (the
+    /// agent stops), `/model` (its models to pick from; `/model NAME`
+    /// switches). True when it was one; anything else goes to the agent.
+    fn chat_command(&mut self, run: &str, text: &str) -> bool {
+        use cosmo_core::session::fork::{self, ForkCommand};
+        let Some(l) = self.live.as_mut() else { return false };
+        let t = &self.t;
+        let agent = self.m.chat.as_ref().map(|c| c.agent.clone()).unwrap_or_default();
+        match fork::parse_command(text) {
+            Some(ForkCommand::Fork) | Some(ForkCommand::Side(_)) => {
+                let question = match fork::parse_command(text) {
+                    Some(ForkCommand::Side(q)) => Some(q),
+                    _ => None,
+                };
+                match l.e.orch.fork(run, None, question.as_deref()) {
+                    Ok(new) => {
+                        let said = t.text(if question.is_some() { "chat.side_started" } else { "chat.forked" });
+                        self.show_session(new);
+                        self.m.say(Level::Ok, said);
+                    }
+                    Err(e) => self.m.say(Level::Warn, format!("{e:#}")),
+                }
+                return true;
+            }
+            Some(ForkCommand::Exit) => {
+                l.e.stop(run);
+                let said = t.text_with("chat.exited", &|k| (k == "agent").then(|| agent.clone()));
+                self.m.say(Level::Ok, said);
+                return true;
+            }
+            None => {}
+        }
+        let line = text.trim();
+        let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        if word != "/model" {
+            return false;
+        }
+        let rest = rest.trim();
+        if !rest.is_empty() {
+            self.set_model(run, rest);
+            return true;
+        }
+        let Some(kind) = self.m.chat.as_ref().and_then(|c| c.kind) else { return false };
+        let choices = l.e.config.provider(kind).model_choices();
+        if choices.is_empty() {
+            // No list of its own: the agent's picker, on its screen.
+            return false;
+        }
+        let now = self.m.chat.as_ref().map(|c| c.model.clone()).unwrap_or_default();
+        let mark = |id: &str| if id == now || (now.is_empty() && id == "default") { format!(" · {}", t.text("chat.model_now")) } else { String::new() };
+        let mut items = vec![MenuItem::new("default", format!("{}{}", t.text("chat.model_default"), mark("default")), None, Run::Do(format!("set-model {run} default")))];
+        for m in choices {
+            items.push(MenuItem::new(m.label.clone(), format!("{}{}", m.id, mark(&m.id)), None, Run::Do(format!("set-model {run} {}", m.id))));
+        }
+        let sel = items.iter().position(|i| i.detail.ends_with(&format!(" · {}", t.text("chat.model_now")))).unwrap_or(0);
+        let title = t.text_with("chat.models", &|k| (k == "agent").then(|| agent.clone()));
+        self.m.menu = Some(Menu { sel, ..Menu::new(title, items, None) });
+        true
+    }
+
+    /// The session's model, now if its agent can switch while it runs,
+    /// else from its next start.
+    pub(super) fn set_model(&mut self, run: &str, model: &str) {
+        let Some(l) = self.live.as_mut() else { return };
+        let said = match l.e.orch.set_model(run, model) {
+            Ok(cosmo_core::orchestrator::Applied::Live) => self.t.text_with("chat.model_live", &|k| (k == "model").then(|| model.to_string())),
+            Ok(_) => self.t.text_with("chat.model_resume", &|k| (k == "model").then(|| model.to_string())),
+            Err(e) => return self.m.say(Level::Warn, format!("{e:#}")),
+        };
+        self.m.say(Level::Ok, said);
     }
 }
 

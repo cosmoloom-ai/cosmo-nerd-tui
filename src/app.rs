@@ -693,20 +693,28 @@ impl App {
                 }
             }
             "tab_code" => self.m.set_tab(Tab::Code),
-            "new" | "hire" if tab == Tab::Sessions || a == "hire" => match &self.live {
+            "new" | "hire" if matches!(tab, Tab::Sessions | Tab::Code) || a == "hire" => match &self.live {
                 Some(l) => {
-                    // Which agent: a list (installed ones first), then the message.
+                    // Every session there is to start: the agents (installed
+                    // first; picking one opens its chat to write in), a
+                    // terminal, a crew, a past conversation to resume.
                     let t = &self.t;
-                    let items = l
-                        .e
-                        .agents()
+                    let mut agents = l.e.agents();
+                    agents.sort_by_key(|a| a.installed == Some(false));
+                    let mut items: Vec<MenuItem> = agents
                         .into_iter()
-                        .map(|a| {
+                        .enumerate()
+                        .map(|(i, a)| {
                             let detail = if a.installed == Some(false) { format!("{} · {}", a.id, t.text("menu.agent_missing")) } else { a.id.to_string() };
-                            MenuItem { danger: a.installed == Some(false), ..MenuItem::new(a.label, detail, None, Run::Type(format!("hire {} ", a.id))) }
+                            let key = char::from_digit(i as u32 + 1, 10).filter(|_| i < 9);
+                            MenuItem { danger: a.installed == Some(false), ..MenuItem::new(a.label, detail, key, Run::Do(format!("new-session {}", a.id))) }
                         })
                         .collect();
-                    self.m.menu = Some(Menu::new(t.text("menu.agents"), items, None));
+                    items.push(MenuItem::new(t.text("menu.new_shell"), t.text("menu.new_shell_about"), Some('s'), Run::Command("shell".into())));
+                    items.push(MenuItem::new(t.text("menu.new_crew"), t.text("menu.new_crew_about"), Some('c'), Run::Command("crew".into())));
+                    items.push(MenuItem::new(t.text("menu.new_history"), t.text("menu.new_history_about"), Some('r'), Run::Command("history".into())));
+                    let at = self.m.hits.rect_of(&Act::Session(self.m.selected)).map(|r| (r.x + 2, r.y + 1));
+                    self.m.menu = Some(Menu::new(t.text("menu.agents"), items, at));
                 }
                 None => self.m.cmdline = Some("hire ".into()),
             },

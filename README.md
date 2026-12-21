@@ -66,9 +66,13 @@ When you quit, agents keep running in Cosmo's background core, and the
 next start (of the TUI or the desktop app) finds them. `:lights-out` stops
 them all and leaves.
 
-Agents reach Cosmo through the `cosmo` command (messages, tasks,
-questions): it comes with the desktop app, or
-`cargo install --git https://github.com/cosmoloom-ai/cosmo cosmo-cli`.
+Agents reach Cosmo through the `cosmo` command (Claude's hooks, messages,
+tasks, questions): it comes with the desktop app, or
+`cargo install --git https://github.com/cosmoloom-ai/cosmo cosmo-cli`. The
+TUI finds it on PATH, in the desktop app (`Cosmo.app` on macOS,
+`%LOCALAPPDATA%\Cosmo` on Windows, `/usr/bin` from the .deb) or in
+`~/.cargo/bin`, and says so on start when it is nowhere (`COSMO_CLI_DIR`
+names another folder).
 
 While it runs, the TUI answers the `cosmo` command's calls about the
 workspace and its agents (`cosmo agent list`, `agent read`, `agent

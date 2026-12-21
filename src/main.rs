@@ -12,6 +12,7 @@
 
 mod app;
 mod automate;
+mod cli;
 mod config;
 mod core;
 mod live;
@@ -91,6 +92,8 @@ fn main() -> Result<()> {
         Some(f) => f,
         None => std::env::current_dir().context("the current folder")?,
     };
+    // Claude's hooks and the agents call Cosmo's `cosmo` command.
+    cli::setup();
     app::run(&root, theme, layout, tab, &config, keymap, key_warnings)
 }
 

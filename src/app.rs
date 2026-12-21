@@ -46,6 +46,9 @@ pub fn run(root: &Path, theme_id: String, layout: Option<String>, tab: Tab, cfg:
     if let Some(w) = key_warnings.first() {
         app.m.say(Level::Warn, format!("config.toml: {w}"));
     }
+    if !crate::cli::ready() {
+        app.m.say(Level::Warn, app.t.text("notice.no_cli"));
+    }
     run_loop(&mut app, cfg.mouse, cfg.fps)
 }
 

@@ -245,6 +245,7 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("notice.inbox_empty", "Nothing waits on you"),
     ("notice.answered", "Answered"),
     ("notice.opened", "Opened in your browser"),
+    ("notice.no_cli", "No cosmo command found, so agents cannot report or ask: install the Cosmo app or cosmo-cli (:doctor)"),
     ("notice.clean", "No changes"),
     ("notice.committed", "Committed"),
     ("notice.pushed", "Pushed"),

@@ -425,6 +425,7 @@ fn same_list(a: &[WorktreeInfo], b: &[WorktreeInfo]) -> bool {
 mod tests {
     use super::*;
     use std::process::Command;
+    #[cfg(unix)]
     use std::time::Instant;
 
     /// A folder of its own under the temp dir, gone when dropped.

@@ -185,7 +185,10 @@ mod tests {
         };
         let dir = std::env::temp_dir().join(format!("cnt-nvim-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (a, b) = (dir.join("first.txt"), dir.join("it's <second>.txt"));
+        // Characters Vim reads specially in a file name (`<` is not allowed
+        // in one on Windows).
+        let second = if cfg!(windows) { "it's #2 [second] %.txt" } else { "it's <second> #2 %.txt" };
+        let (a, b) = (dir.join("first.txt"), dir.join(second));
         std::fs::write(&a, "alpha line\n").unwrap();
         std::fs::write(&b, (1..=40).map(|i| format!("line number {i}\n")).collect::<String>()).unwrap();
 

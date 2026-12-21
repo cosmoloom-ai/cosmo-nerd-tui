@@ -10,6 +10,7 @@ mod control;
 mod extras;
 mod features;
 mod sheets;
+mod crews;
 
 pub use control::start as control_server;
 
@@ -61,6 +62,14 @@ fn run_loop(app: &mut App, mouse: bool, fps: u32) -> Result<()> {
     let mut terminal = ratatui::init();
     if mouse {
         _ = execute!(std::io::stdout(), EnableMouseCapture);
+    }
+    // The kitty keyboard protocol, where the terminal has it: keys it would
+    // send alike come apart (shift+esc from esc, shift+enter from enter).
+    // Panes get their keys encoded again, the way each program asked.
+    let kitty = matches!(ratatui::crossterm::terminal::supports_keyboard_enhancement(), Ok(true));
+    if kitty {
+        use ratatui::crossterm::event::{KeyboardEnhancementFlags, PushKeyboardEnhancementFlags};
+        _ = execute!(std::io::stdout(), PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES));
     }
     // The legacy Windows console has no bracketed paste: pasted text then
     // comes as typed keys, which works too.
@@ -129,6 +138,9 @@ fn run_loop(app: &mut App, mouse: bool, fps: u32) -> Result<()> {
     if app.shape {
         print!("\x1b]22;default\x1b\\");
     }
+    if kitty {
+        _ = execute!(std::io::stdout(), ratatui::crossterm::event::PopKeyboardEnhancementFlags);
+    }
     _ = execute!(std::io::stdout(), DisableMouseCapture, DisableBracketedPaste, ratatui::crossterm::cursor::SetCursorStyle::DefaultUserShape);
     ratatui::restore();
     result
@@ -154,6 +166,8 @@ enum Confirm {
     RemovePlugin(String),
     /// The workspace's Manifest goes (agents work without rules).
     ClearManifest,
+    /// A crew goes (its sessions stay).
+    DeleteCrew(String),
 }
 
 /// The app's state: the model, and what the keys and the mouse do to it,
@@ -275,8 +289,9 @@ impl App {
             return;
         }
         if !overlay && self.m.inside && self.m.focus != Focus::Cosmo {
-            if self.m.keymap.prefix.matches(code, mods) {
-                // The prefix leaves any pane, an agent's terminal too.
+            if self.m.keymap.prefix.matches(code, mods) || self.m.keymap.is("leave_pane", code, mods) {
+                // shift+esc and the prefix leave any pane, an agent's
+                // terminal too, and never reach the program.
                 self.m.leave();
                 return;
             }
@@ -347,6 +362,7 @@ impl App {
                 }
             }
             Some(Confirm::Quit) => self.quit = true,
+            Some(Confirm::DeleteCrew(id)) => self.crew_delete(&id),
             Some(Confirm::ClearManifest) => {
                 if let Some(l) = self.live.as_ref() {
                     let r = cosmo_core::manifest::clear(&l.e.ws.store);
@@ -865,7 +881,7 @@ impl App {
     /// A clicked key hint: what pressing its key does.
     fn hint(&mut self, id: &str) {
         match id {
-            "prefix" | "leave" | "leave_normal" => {
+            "prefix" | "leave" | "leave_normal" | "leave_pane" => {
                 if self.m.inside {
                     self.m.leave();
                 } else {

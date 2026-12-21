@@ -258,12 +258,12 @@ impl App {
                 let crews = cosmo_core::crew::load(&l.e.ws.store);
                 let Some(name) = name else {
                     if crews.is_empty() {
-                        {
-                    self.m.say(Level::Info, self.t.text("notice.no_crews"));
-                    return None;
-                }
+                        // None yet: where they are made.
+                        self.open_settings(Some("crews"));
+                        return None;
                     }
-                    let items = crews.iter().map(|c| MenuItem::new(c.name.clone(), format!("{} + {}", c.leader.agent.label(), c.members.len()), None, Run::Type(format!("crew {} ", c.id)))).collect();
+                    let mut items: Vec<MenuItem> = crews.iter().map(|c| MenuItem::new(c.name.clone(), format!("{} + {}", c.leader.agent.label(), c.members.len()), None, Run::Type(format!("crew {} ", c.id)))).collect();
+                    items.push(MenuItem::new(self.t.text("crews.new"), self.t.text("menu.crews_edit"), Some('n'), Run::Do("palette-settings crews".into())));
                     self.m.menu = Some(Menu::new(self.t.text("menu.crews"), items, None));
                     return None;
                 };

@@ -94,7 +94,7 @@ fn nav_id(s: Step) -> &'static str {
 }
 
 /// Settings' list: (id, glyph).
-const SETTINGS: &[(&str, &str)] = &[("appearance", "theme"), ("agents", "agent"), ("background", "cpu"), ("editor", "neovim"), ("keys", "keyboard"), ("connections", "planet"), ("files", "folder")];
+const SETTINGS: &[(&str, &str)] = &[("appearance", "theme"), ("agents", "agent"), ("crews", "rocket"), ("background", "cpu"), ("editor", "neovim"), ("keys", "keyboard"), ("connections", "planet"), ("files", "folder")];
 
 /// Settings' choices of a number: (value, how it reads).
 const FPS: &[u32] = &[6, 8, 10, 12, 15, 20, 24, 30, 60];
@@ -114,12 +114,17 @@ fn short(text: &str, max: usize) -> String {
 
 impl App {
     /// A text with its `{placeholders}`; with `n` = 1, its `_one` form.
-    fn text_n(&self, key: &str, vars: &[(&str, String)]) -> String {
+    pub(super) fn text_n(&self, key: &str, vars: &[(&str, String)]) -> String {
         let var = |k: &str| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone());
         match var("n").and_then(|n| n.parse::<usize>().ok()) {
             Some(n) => self.t.text_n(key, n, &var),
             None => self.t.text_with(key, &var),
         }
+    }
+
+    /// A setting row's text, asked on the command line.
+    pub(super) fn sheet_ask_setting(&mut self, prompt: String, start: &str, id: &str) {
+        self.sheet_ask(prompt, start, Ask::Setting(id.to_string()));
     }
 
     fn sheet_ask(&mut self, prompt: String, start: &str, ask: Ask) {
@@ -1021,7 +1026,7 @@ impl App {
         }
     }
 
-    fn settings_refresh(&mut self) {
+    pub(super) fn settings_refresh(&mut self) {
         let (rows, keys) = self.settings_rows();
         if let Some(s) = self.m.settings.as_mut() {
             s.set_rows(rows);
@@ -1099,6 +1104,10 @@ impl App {
                 }
                 keys = vec![k("pick", "settings.key_rebind"), k("back", "settings.key_back")];
             }
+            "crews" => {
+                self.crew_rows(&mut rows);
+                keys = vec![k("pick", "settings.key_change"), k("back", "settings.key_back")];
+            }
             "connections" => {
                 for (cmd, key) in [("accounts", "settings.c_accounts"), ("mcp", "settings.c_mcp"), ("skills", "settings.c_skills"), ("plugins", "settings.c_plugins"), ("sources", "settings.c_sources"), ("machines", "settings.c_machines"), ("automations", "settings.c_automations"), ("doctor", "settings.c_doctor")] {
                     let about = crate::core::commands::lookup(cmd).map(|s| s.summary.to_string()).unwrap_or_default();
@@ -1140,6 +1149,10 @@ impl App {
                 let prompt = if let Some(("key", full)) = id.split_once(':') { self.text_n("settings.ask_keys", &[("action", full.to_string())]) } else { row.label.clone() };
                 self.sheet_ask(prompt, &start, Ask::Setting(id));
             }
+            Kind::Button if id.starts_with("crew") => {
+                self.crew_button(&id);
+                self.settings_refresh();
+            }
             Kind::Button => match id.split_once(':') {
                 Some(("cmd", cmd)) => {
                     self.m.settings = None;
@@ -1160,6 +1173,10 @@ impl App {
 
     fn settings_change(&mut self, back: bool) {
         let Some(id) = self.m.settings.as_ref().map(|s| s.row_id().to_string()) else { return };
+        if id.starts_with("crew") {
+            self.crew_change(&id, back);
+            return self.settings_refresh();
+        }
         let cfg = self.cfg();
         match id.as_str() {
             "theme" => {
@@ -1302,6 +1319,9 @@ impl App {
 
     /// A setting typed on the command line.
     fn setting_typed(&mut self, id: &str, line: &str) {
+        if self.crew_typed(id, line) {
+            return;
+        }
         match id.split_once(':') {
             Some(("key", full)) => {
                 let keys: Vec<String> = line.split_whitespace().map(str::to_string).collect();

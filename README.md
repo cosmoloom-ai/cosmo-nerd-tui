@@ -68,6 +68,14 @@ the agents (installed ones first; `1`…`9` or `enter` starts one and opens
 its chat to write in), a terminal (`s`), a crew (`c`) and a past Claude
 Code or Codex conversation to resume (`r`).
 
+Crews are made in the settings' Crews page (`:crew` goes there while
+there are none, and its list has a New crew item): a blank one or one
+from a template (TDD pair, coder + reviewer …), then its name, where it
+works (the same checkout, or a worktree each), how many members work at
+once, and each seat: the leader and every member, with its role, agent,
+model, effort, what it may do and its standing instructions. They are
+kept in the workspace, where the desktop app finds them too.
+
 A session opens as a chat, as in the desktop app: what you sent, the
 agent's answers (Markdown, code in boxes), its tool calls folded into
 steps, the changes it made, its plan, and what it waits on as a card.
@@ -93,6 +101,10 @@ one picked takes over (at once when the agent can switch while it runs,
 else from its next start; `/model NAME` does it directly), `/fork` opens
 a copy of the chat from the latest answer, `/btw question` asks beside
 the chat in a fork, `/exit` stops the agent. The rest go to the agent.
+Those that open something on the agent's own screen (Claude Code's
+`/status`, `/config` …) show its terminal, so you see the panel and your
+keys go to it; once it is closed (`esc`) and the agent is back at its
+prompt, the chat comes back. Until then nothing you write is lost in it.
 
 The Project tab (`5`) is the desktop app's Project section. Its Plan goes
 step by step: the Manifest (the rules agents follow, by the kind of
@@ -107,15 +119,15 @@ back, `g` has the agent make what the page is about; the keys of each page
 are at its foot.
 
 `,` opens the settings: the theme and layout, animations, the default
-agent and how agents run, the editor, every key, and the connections
+agent and how agents run, crews, the editor, every key, and the connections
 (accounts, MCP servers, skills, plugins, Linear and Jira, machines). What
 you change is saved as you change it: this TUI's part in `config.toml`
 (its comments stay), Cosmo's in the settings file the desktop app reads.
 
 `ctrl+c` leaves, after asking (`ctrl+c` again or `y` leaves, `n` stays);
 `q` does not. In an agent's terminal and while you type in Neovim it is
-the program's own `ctrl+c`: come out first (`ctrl+\`, or `esc` in Neovim's
-Normal mode).
+the program's own `ctrl+c`: come out first (`shift+esc` or `ctrl+\`, or
+`esc` in Neovim's Normal mode).
 
 `ctrl+k` opens the command palette, from anywhere, as Mod+K in the
 desktop app: type to find a session (those that need you come first), a
@@ -172,9 +184,12 @@ click connects, `x` deletes, `L` lays it out, `u` undoes.
 
 Moving between the tabs, every key is Cosmo's. `enter` goes into the
 tab's pane (the chat, an agent's terminal, Neovim) and it gets the keys;
-`esc` comes out of the chat and of Neovim in Normal mode, and `ctrl+\`
-(set `prefix` in `config.toml`) comes out of anything, an agent's
-terminal too (there `esc` is the program's). A click in a pane goes in.
+`esc` comes out of the chat and of Neovim in Normal mode; `shift+esc`
+comes out of anything, an agent's terminal and Neovim's Insert mode too,
+and never reaches the program (`esc` stays the program's there). Where
+the terminal cannot tell `shift+esc` from `esc` (one without the kitty
+keyboard protocol, as macOS Terminal), `ctrl+\` does the same (set
+`prefix` in `config.toml`). A click in a pane goes in.
 In Neovim's Normal mode, `Tab` and `shift+Tab` go to the next tab and the
 one before; while you type (Insert mode, the command line) they stay
 Neovim's (`normal_mode_tabs = false` turns this off). `ctrl+k` (the
@@ -215,7 +230,7 @@ with completion, and takes aliases of your own:
 | `:prs`, `:issues`, `:ci` | | GitHub; an issue or a failed run can go to an agent |
 | `:usage`, `:ports`, `:doctor` | | plan limits; servers listening; a checkup |
 | `:notes` | | notes for agents |
-| `:settings` | `,` | the settings: appearance, agents, editor, keys, connections |
+| `:settings` | `,` | the settings: appearance, agents, crews, editor, keys, connections |
 | `:shell` | `:sh`, `:term` | a plain terminal in the checkout (`:fire` closes it) |
 | `:automations` | `:cron` | scheduled runs: run now, pause, past runs, delete |
 | `:automate when prompt` | `:schedule` | `daily 09:00 …`, `weekly fri 17:00 …`, `hourly :15 …`, `"0 9 * * 1-5" …` |

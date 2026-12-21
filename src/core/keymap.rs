@@ -190,7 +190,8 @@ pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
     ("", "code", &["e"], "Sessions: its code, in Neovim"),
     ("", "open_file", &["o"], "Code: open a file"),
     ("", "focus", &["enter"], "into the tab's pane (the chat, the agent's terminal, Neovim); on Worktrees its menu; Screens: open in the browser"),
-    ("", "leave", &["esc"], "out of the pane: the chat, Neovim in Normal mode (an agent's terminal: the prefix)"),
+    ("", "leave", &["esc"], "out of the pane: the chat, Neovim in Normal mode (an agent's terminal keeps esc)"),
+    ("", "leave_pane", &["shift+esc"], "out of any pane, an agent's terminal and Neovim's Insert mode too; it never goes to the program (the prefix does the same)"),
     ("", "panel_prev", &["h", "left"], "Sessions, Code: the panel before (sessions, worktrees, the pane)"),
     ("", "panel_next", &["l", "right"], "Sessions, Code: the next panel"),
     ("", "menu", &["m"], "the picked one's menu, as a right click"),
@@ -251,8 +252,8 @@ pub const HINTS: &[(&str, &[&str])] = &[
     ("sessions", &["focus", "panels", "switch", "menu", "new", "view", "tabs", "palette", "quit"]),
     ("code", &["focus", "panels", "tabs", "open_file", "theme", "palette", "quit"]),
     ("chat", &["send", "newline", "leave", "palette", "quit"]),
-    ("agent", &["prefix", "palette"]),
-    ("editor", &["leave_normal", "next_tab", "prefix", "palette", "quit"]),
+    ("agent", &["leave_pane", "palette"]),
+    ("editor", &["leave_normal", "leave_pane", "next_tab", "palette", "quit"]),
     ("diagrams", &["add", "connect", "rename", "type", "delete", "arrange", "undo", "save", "command"]),
     ("screens", &["open", "pick", "menu", "tabs", "palette", "theme"]),
     ("project", &["tabs", "command", "settings", "theme", "quit"]),
@@ -274,6 +275,7 @@ pub const HINT_KEYS: &[(&str, &[&str])] = &[
     ("focus", &["focus"]),
     ("leave", &["leave"]),
     ("leave_normal", &["leave"]),
+    ("leave_pane", &["leave_pane"]),
     ("panels", &["panel_prev", "panel_next"]),
     ("menu", &["menu"]),
     ("palette", &["palette"]),
@@ -422,6 +424,14 @@ impl Keymap {
         if hint == "prefix" {
             return self.prefix.label();
         }
+        if hint == "leave_pane" {
+            // Where shift+esc is not told apart (no kitty keyboard
+            // protocol), the prefix does it: both are shown.
+            let mut all = self.labels("leave_pane");
+            all.truncate(1);
+            all.push(self.prefix.label());
+            return all.join("/");
+        }
         let actions = HINT_KEYS.iter().find(|(n, _)| *n == hint).map(|(_, a)| *a).unwrap_or(&[]);
         let firsts: Vec<String> = actions.iter().filter_map(|a| self.labels(a).into_iter().next()).collect();
         if firsts == ["1", "2", "3", "4", "5"] {
@@ -495,5 +505,14 @@ mod tests {
         let d = Keymap::default();
         let labels: Vec<String> = d.hints(Tab::Sessions).into_iter().map(|(k, _)| k).collect();
         assert_eq!(labels, ["enter", "h/l", "j/k", "m", "n", "v", "1-5", "^k", "^c"]);
+    }
+
+    #[test]
+    fn shift_esc_leaves_any_pane() {
+        let d = Keymap::default();
+        assert!(d.is("leave_pane", KeyCode::Esc, KeyModifiers::SHIFT));
+        assert!(!d.is("leave_pane", KeyCode::Esc, KeyModifiers::NONE), "esc stays the program's");
+        // Where shift+esc reads as esc, the prefix does it: both shown.
+        assert_eq!(d.hint_label("leave_pane"), "S-esc/^\\");
     }
 }

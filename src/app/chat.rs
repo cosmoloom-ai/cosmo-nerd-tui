@@ -7,6 +7,7 @@
 use super::App;
 use crate::ui::chat::Waiting;
 use crate::ui::model::{Level, Menu, MenuItem, Run};
+use cosmo_core::orchestrator::RunState;
 use cosmo_core::session;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -167,6 +168,18 @@ impl App {
         }
         let Some(l) = self.live.as_mut() else { return !matches!(todo, Do::Cosmo) };
         let orch = &mut l.e.orch;
+        // A command of the agent's own (`/status`, `/config`, `/clear` …)
+        // sent while it waits for you: it may answer on its own screen, in a
+        // panel that takes every key until closed (what is written in the
+        // chat meanwhile would go into it), so its terminal comes forward
+        // until it is back at its prompt.
+        let own_screen = match &todo {
+            Do::Send(text) if text.trim_start().starts_with('/') => {
+                let busy = orch.runs().iter().any(|r| r.id == run && matches!(r.state, RunState::Working | RunState::Waiting | RunState::WaitingOnAgent));
+                (!busy && orch.has_terminal(&run)).then(|| text.split_whitespace().next().unwrap_or_default().to_string())
+            }
+            _ => None,
+        };
         let done = match todo {
             Do::Cosmo => return false,
             Do::Nothing | Do::Leave => Ok(()),
@@ -177,6 +190,19 @@ impl App {
         if let Err(e) = done {
             let say = self.t.text_with("chat.sent_failed", &|k| (k == "error").then(|| e.to_string()));
             self.m.say(Level::Warn, say);
+        } else if let Some(cmd) = own_screen {
+            let seen = l.e.orch.chat(&run).map_or(0, |v| v.entries.len());
+            self.m.views.insert(run.clone(), false);
+            self.m.peek = Some(crate::ui::model::Peek { run, seen, at: std::time::Instant::now(), left_prompt: false });
+            let agent = self.m.chat.as_ref().map(|c| c.agent.clone()).unwrap_or_default();
+            let back = self.m.keymap.prefix.label();
+            let said = self.t.text_with("chat.own_screen", &|k| match k {
+                "agent" => Some(agent.clone()),
+                "command" => Some(cmd.clone()),
+                "back" => Some(back.clone()),
+                _ => None,
+            });
+            self.m.say(Level::Info, said);
         }
         true
     }

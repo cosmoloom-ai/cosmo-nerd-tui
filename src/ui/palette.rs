@@ -11,7 +11,7 @@ use crate::theme::Theme;
 const MOVES: &[&str] = &["next_tab", "prev_tab", "tab1", "tab2", "tab3", "tab4", "tab5", "down", "up", "panel_prev", "panel_next", "focus", "leave", "palette", "open"];
 
 /// The settings pages, as the settings list them.
-pub const PAGES: &[&str] = &["appearance", "agents", "background", "editor", "keys", "connections", "files"];
+pub const PAGES: &[&str] = &["appearance", "agents", "crews", "background", "editor", "keys", "connections", "files"];
 
 pub fn palette(t: &Theme, m: &Model) -> Menu {
     let w = |k: &str| t.text(&format!("palette.{k}"));

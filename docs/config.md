@@ -75,7 +75,8 @@ shift), or a name: `enter`, `esc`, `tab`, `space`, `backspace`, `delete`,
 | `quit` | `ctrl+c` | leave: asks first, and `ctrl+c` again leaves. In an agent's terminal and in Neovim's Insert mode `ctrl+c` is the program's: come out of it first |
 | `palette` | `ctrl+k` | the command palette, from anywhere (in a pane too): sessions, tabs, actions, worktrees, diagrams, screens, settings, themes, commands |
 | `focus` | `enter` | into the tab's pane (the chat, an agent's terminal, Neovim), which then gets the keys; on the worktrees, the worktree's menu; Screens: open in the browser |
-| `leave` | `esc` | out of the chat, and of Neovim in Normal mode (an agent's terminal keeps `esc`: the prefix comes out of it) |
+| `leave` | `esc` | out of the chat, and of Neovim in Normal mode (an agent's terminal keeps `esc`) |
+| `leave_pane` | `shift+esc` | out of any pane, an agent's terminal and Neovim's Insert mode too; it never reaches the program. Terminals without the kitty keyboard protocol send it as `esc`: there the prefix (`ctrl+\`) does it |
 | `panel_prev`, `panel_next` | `h` `left`, `l` `right` | Sessions, Code: the panel before, the next one (the sessions, the worktrees, the pane) |
 | `menu` | `m` | the picked one's menu, the one a right click opens |
 | `interrupt` | `s` | Sessions: stop the agent's turn (the session stays) |
@@ -146,7 +147,10 @@ nothing is written.
 
 `/` opens the agent's commands and skills: `tab` (or `send` on a word only
 begun) puts the picked one in, `leave` closes the list. `/model`, `/fork`,
-`/btw`, `/side` and `/exit` are done by Cosmo (see the README).
+`/btw`, `/side` and `/exit` are done by Cosmo (see the README). An agent's
+own command that opens a panel on its screen (`/status`) shows the
+agent's terminal until the panel is closed and the agent is back at its
+prompt.
 `ctrl+c` asks whether to leave Cosmo, as everywhere (what is written stays);
 `ctrl+w` and `ctrl+u` delete a word and the line, `ctrl+a` and `ctrl+e`
 go to the line's start and end. Out of the chat, the main keys have
@@ -172,7 +176,7 @@ The key hints in the status line, for each tab (`sessions`, `code`,
 (`chat`, `agent`, `editor`), in order. They show the keys you set, and a
 click on one does what its key does.
 
-`focus`, `leave`, `leave_normal`, `panels`, `menu`, `palette`, `interrupt`,
+`focus`, `leave`, `leave_normal`, `leave_pane`, `panels`, `menu`, `palette`, `interrupt`,
 `prefix`, `command`, `help`, `new`, `switch`, `view`, `send`, `newline`,
 `empty_tab`, `next_tab`, `pick`, `tabs`, `code`,
 `theme`, `layout`, `settings`, `quit`, `open_file`, `open`, `add`, `connect`,

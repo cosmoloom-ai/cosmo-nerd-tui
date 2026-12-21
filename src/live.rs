@@ -596,6 +596,24 @@ impl Live {
             return false;
         };
         let has_term = self.e.orch.has_terminal(id);
+        if let Some(p) = m.peek.as_mut()
+            && p.run == id
+        {
+            // The agent's own screen came forward for a command: the chat
+            // again once the agent wrote to it (a turn ran), or its screen
+            // is back at its prompt after leaving it (a panel was closed),
+            // or never left it (the command did its work at once).
+            let wrote = self.e.orch.chat(id).is_some_and(|v| v.entries.iter().skip(p.seen).any(|e| !matches!(e.item, cosmo_core::session::ChatItem::UserMessage { .. })));
+            let at_prompt = self.e.orch.terminal(id).is_none_or(|t| matches!(t.reading(), (cosmo_core::term::Activity::Idle, true)));
+            if !at_prompt {
+                p.left_prompt = true;
+            }
+            let settled = at_prompt && (p.left_prompt || p.at.elapsed() > std::time::Duration::from_millis(1500));
+            if wrote || settled || !has_term {
+                m.peek = None;
+                m.views.remove(id);
+            }
+        }
         let wanted = m.views.get(id).copied().unwrap_or(r.chat_source.is_structured());
         if shell || !wanted || (r.screen_prompt && has_term) {
             Self::leave_chat(m);

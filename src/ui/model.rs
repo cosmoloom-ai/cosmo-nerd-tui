@@ -343,6 +343,19 @@ pub enum Level {
     Err,
 }
 
+/// A command of the agent's own sent from the chat (`/status`, `/config`):
+/// its answer may be a panel on its screen that takes every key, so the
+/// screen shows until the agent is back at its prompt.
+#[derive(Clone, Debug)]
+pub struct Peek {
+    pub run: String,
+    /// The chat's entries when it was sent.
+    pub seen: usize,
+    pub at: std::time::Instant,
+    /// The screen left its prompt since (a panel, a turn).
+    pub left_prompt: bool,
+}
+
 pub struct Model {
     pub workspace: String,
     pub branch: String,
@@ -381,6 +394,10 @@ pub struct Model {
     pub views: std::collections::HashMap<String, bool>,
     /// Messages being written to other sessions, kept while away.
     pub drafts: std::collections::HashMap<String, String>,
+    /// A session showing its terminal because a command of the agent's own
+    /// was sent from the chat; the chat comes back once its screen is at
+    /// its prompt again, or it wrote to the chat.
+    pub peek: Option<Peek>,
     pub complete_for: String,
     /// What the command line asks for instead of a command (a reply).
     pub prompt: Option<String>,
@@ -558,6 +575,7 @@ impl Model {
             chat: None,
             views: Default::default(),
             drafts: Default::default(),
+            peek: None,
             complete_for: String::new(),
             prompt: None,
             secret: false,

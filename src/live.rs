@@ -571,11 +571,16 @@ impl Live {
             Tab::Code if editor_up => Focus::Editor,
             _ => Focus::Cosmo,
         };
-        if m.focus != was {
+        if m.focus == Focus::Cosmo {
+            // No pane that takes keys (any more): outside it.
+            m.inside = false;
+        } else if m.enter_soon {
+            m.enter_soon = false;
+            m.inside = true;
             m.refresh_hints();
         }
-        if m.focus == Focus::Cosmo {
-            m.prefix = false;
+        if m.focus != was {
+            m.refresh_hints();
         }
         m.pane_note = self.note(m, t, run.as_ref());
     }

@@ -412,12 +412,23 @@ pub struct Model {
     /// sizes their terminals to these.
     pub term_area: std::cell::Cell<ratatui::layout::Rect>,
     pub code_area: std::cell::Cell<ratatui::layout::Rect>,
-    /// Who gets the keys.
+    /// What the open tab's pane is: the program or chat that gets the
+    /// keys once you are `inside` it.
     pub focus: Focus,
-    /// The prefix key was pressed: the next key is Cosmo's.
-    pub prefix: bool,
+    /// The keys go into the pane (the chat, the agent's terminal, Neovim):
+    /// Enter (or a click) went in, Esc or the prefix came out.
+    /// Into the pane as soon as it takes keys (a session just hired: its
+    /// chat, as in the app).
+    pub enter_soon: bool,
+    pub inside: bool,
+    /// The panel the keys move in while outside (Sessions and Code tabs).
+    pub panel: Panel,
+    /// The panels the layout drew last frame: h / l go through these.
+    pub panels: std::cell::Cell<u8>,
     /// Where the terminal's own cursor goes this frame (the focused pane's).
     pub cursor: std::cell::Cell<Option<(u16, u16)>>,
+    /// The shape the focused pane's program asked for its cursor.
+    pub program_cursor: std::cell::Cell<Option<(super::cursor::Shape, bool)>>,
     /// What a pane shows when it has no program: (title, lines).
     pub pane_note: Option<(String, Vec<String>)>,
     /// Nothing moves (`animations = false`).
@@ -428,8 +439,8 @@ pub struct Model {
     pub settings: Option<super::sheet::Sheet>,
 }
 
-/// Who gets the keys: Cosmo, or the program in a pane (the prefix key
-/// comes first for Cosmo's own then).
+/// What the open tab's pane is: nothing that takes keys (Cosmo), or a
+/// program or the chat, which get the keys while you are inside it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Focus {
     #[default]
@@ -438,6 +449,24 @@ pub enum Focus {
     Editor,
     /// The session's chat: keys go to the box to write in.
     Chat,
+}
+
+/// A part of the Sessions and Code tabs the keys move in (outside the pane).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Panel {
+    #[default]
+    Sessions,
+    Worktrees,
+    /// The chat, the agent's terminal, Neovim: Enter goes in.
+    Main,
+}
+
+impl Panel {
+    pub const ALL: [Panel; 3] = [Panel::Sessions, Panel::Worktrees, Panel::Main];
+
+    pub fn bit(self) -> u8 {
+        1 << self as u8
+    }
 }
 
 impl Model {
@@ -546,8 +575,12 @@ impl Model {
             term_area: Default::default(),
             code_area: Default::default(),
             focus: Focus::Cosmo,
-            prefix: false,
+            inside: false,
+            enter_soon: false,
+            panel: Panel::Sessions,
+            panels: Default::default(),
             cursor: Default::default(),
+            program_cursor: Default::default(),
             pane_note: None,
             still: false,
             project: demo_project(),
@@ -590,15 +623,60 @@ impl Model {
         if self.still { 0.0 } else { self.secs }
     }
 
-    /// Show another tab (its key hints come with it).
+    /// Show another tab (its key hints come with it): outside its pane,
+    /// at the list on Sessions, at the pane on Code.
     pub fn set_tab(&mut self, tab: Tab) {
         self.tab = tab;
+        self.inside = false;
+        self.enter_soon = false;
+        self.panel = if tab == Tab::Code { Panel::Main } else { Panel::Sessions };
         self.refresh_hints();
     }
 
-    /// The key hints for where the keyboard is: the tab's, or the chat's.
+    /// Into the tab's pane, when it has one that takes keys.
+    pub fn enter(&mut self) -> bool {
+        if self.focus == Focus::Cosmo {
+            return false;
+        }
+        self.inside = true;
+        self.panel = Panel::Main;
+        self.refresh_hints();
+        true
+    }
+
+    /// Out of the pane: back to the list on Sessions, to the pane on Code.
+    pub fn leave(&mut self) {
+        self.inside = false;
+        self.enter_soon = false;
+        self.panel = if self.tab == Tab::Sessions { Panel::Sessions } else { Panel::Main };
+        self.refresh_hints();
+    }
+
+    /// The next panel the layout shows (h / l), in the order sessions,
+    /// worktrees, the pane.
+    pub fn step_panel(&mut self, by: isize) {
+        let shown: Vec<Panel> = Panel::ALL.into_iter().filter(|p| self.panels.get() & p.bit() != 0).collect();
+        if shown.is_empty() {
+            return;
+        }
+        let at = shown.iter().position(|p| *p == self.panel).map_or(0, |i| i as isize + by);
+        self.panel = shown[at.rem_euclid(shown.len() as isize) as usize];
+        self.refresh_hints();
+    }
+
+    /// The key hints for where the keyboard is: the tab's while outside,
+    /// the chat's, the agent terminal's or Neovim's inside.
     pub fn refresh_hints(&mut self) {
-        self.hints = if self.tab == Tab::Sessions && self.focus == Focus::Chat { self.keymap.hints_of("chat") } else { self.keymap.hints(self.tab) };
+        let inside = match (self.inside, self.focus) {
+            (true, Focus::Chat) => Some("chat"),
+            (true, Focus::Agent) => Some("agent"),
+            (true, Focus::Editor) => Some("editor"),
+            _ => None,
+        };
+        self.hints = match inside {
+            Some(id) => self.keymap.hints_of(id),
+            None => self.keymap.hints(self.tab),
+        };
         if !self.normal_tabs {
             self.hints.retain(|(_, id)| id != "next_tab");
         }

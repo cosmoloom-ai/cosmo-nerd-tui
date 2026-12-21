@@ -129,6 +129,7 @@ impl App {
         self.m.selected = 0;
         self.m.sel_worktree = None;
         self.m.set_tab(Tab::Sessions);
+        self.m.enter_soon = true;
     }
 
     /// A new session with `prompt` (an issue, a failing run) by the
@@ -597,6 +598,17 @@ impl App {
         let n: usize = arg.split_whitespace().next().and_then(|a| a.parse().ok()).unwrap_or(usize::MAX);
         let t = self.t.clone();
         match verb {
+            // From the command palette.
+            "palette-worktree" if n < self.m.worktrees.len() => {
+                self.m.set_tab(Tab::Code);
+                self.m.sel_worktree = Some(n);
+                self.m.panel = crate::ui::model::Panel::Worktrees;
+            }
+            "palette-diagram" if n < self.m.diagrams.len() => {
+                self.m.set_tab(Tab::Diagrams);
+                self.m.sel_diagram = n;
+            }
+            "palette-settings" => self.open_settings(Some(arg)),
             "open" => self.open_in_editor(Path::new(arg), None),
             "resume" => {
                 let Some(s) = self.lists.history.get(n).cloned() else { return };

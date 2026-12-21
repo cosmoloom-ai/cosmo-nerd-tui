@@ -189,9 +189,16 @@ pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
     ("", "new", &["n"], "Sessions: hire an agent"),
     ("", "code", &["e"], "Sessions: its code, in Neovim"),
     ("", "open_file", &["o"], "Code: open a file"),
-    ("", "down", &["j", "down"], "Sessions, Screens: the next one"),
-    ("", "up", &["k", "up"], "Sessions, Screens: the one before"),
-    ("", "open", &["enter"], "Screens: open in the browser"),
+    ("", "focus", &["enter"], "into the tab's pane (the chat, the agent's terminal, Neovim); on Worktrees its menu; Screens: open in the browser"),
+    ("", "leave", &["esc"], "out of the pane: the chat, Neovim in Normal mode (an agent's terminal: the prefix)"),
+    ("", "panel_prev", &["h", "left"], "Sessions, Code: the panel before (sessions, worktrees, the pane)"),
+    ("", "panel_next", &["l", "right"], "Sessions, Code: the next panel"),
+    ("", "menu", &["m"], "the picked one's menu, as a right click"),
+    ("", "palette", &["ctrl+k"], "the command palette: every action, session, worktree, tab and setting"),
+    ("", "interrupt", &["s"], "Sessions: stop the agent's turn (the session stays)"),
+    ("", "down", &["j", "down"], "the next one in the panel (sessions, worktrees; the pane: scroll); Screens, Diagrams too"),
+    ("", "up", &["k", "up"], "the one before"),
+    ("", "open", &[], "Screens: open in the browser (enter does it too)"),
     ("", "wt_down", &["J"], "the next worktree (Code works in it, new agents start in it)"),
     ("", "wt_up", &["K"], "the worktree before"),
     ("", "changes", &["g"], "the checkout's changed files (:changes)"),
@@ -225,7 +232,6 @@ pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
     ("sheet", "make", &["g"], "have the agent make it (intent, requirements, tasks, a design step)"),
     ("chat", "send", &["enter"], "send the message (to a question waiting: the answer)"),
     ("chat", "newline", &["alt+enter", "shift+enter", "ctrl+j"], "a new line in the message"),
-    ("chat", "interrupt", &["esc"], "stop the agent's turn"),
     ("chat", "older", &["up"], "an empty box: the messages you sent before"),
     ("chat", "newer", &["down"], "back toward the newest"),
     ("chat", "scroll_up", &["pageup", "shift+up"], "scroll back"),
@@ -242,11 +248,13 @@ pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
 
 /// The hints each tab shows, by default.
 pub const HINTS: &[(&str, &[&str])] = &[
-    ("sessions", &["prefix", "command", "new", "switch", "view", "tabs", "code", "theme", "quit"]),
-    ("chat", &["send", "newline", "interrupt", "empty_tab", "command", "prefix", "view", "switch"]),
-    ("code", &["next_tab", "prefix", "command", "open_file", "tabs", "theme", "quit"]),
+    ("sessions", &["focus", "panels", "switch", "menu", "new", "view", "tabs", "palette", "quit"]),
+    ("code", &["focus", "panels", "tabs", "open_file", "theme", "palette", "quit"]),
+    ("chat", &["send", "newline", "leave", "palette", "quit"]),
+    ("agent", &["prefix", "palette"]),
+    ("editor", &["leave_normal", "next_tab", "prefix", "palette", "quit"]),
     ("diagrams", &["add", "connect", "rename", "type", "delete", "arrange", "undo", "save", "command"]),
-    ("screens", &["open", "pick", "tabs", "command", "theme"]),
+    ("screens", &["open", "pick", "menu", "tabs", "palette", "theme"]),
     ("project", &["tabs", "command", "settings", "theme", "quit"]),
 ];
 
@@ -263,7 +271,13 @@ pub const HINT_KEYS: &[(&str, &[&str])] = &[
     ("empty_tab", &["next_tab"]),
     ("send", &["chat.send"]),
     ("newline", &["chat.newline"]),
-    ("interrupt", &["chat.interrupt"]),
+    ("focus", &["focus"]),
+    ("leave", &["leave"]),
+    ("leave_normal", &["leave"]),
+    ("panels", &["panel_prev", "panel_next"]),
+    ("menu", &["menu"]),
+    ("palette", &["palette"]),
+    ("interrupt", &["interrupt"]),
     ("view", &["view"]),
     ("settings", &["settings"]),
     ("code", &["code"]),
@@ -271,7 +285,7 @@ pub const HINT_KEYS: &[(&str, &[&str])] = &[
     ("layout", &["layout"]),
     ("quit", &["quit"]),
     ("open_file", &["open_file"]),
-    ("open", &["open"]),
+    ("open", &["focus"]),
     ("add", &["diagram.add"]),
     ("connect", &["diagram.connect"]),
     ("rename", &["diagram.rename"]),
@@ -358,8 +372,8 @@ impl Keymap {
             }
         }
         for (tab, list) in hints {
-            if !crate::theme::TAB_IDS.contains(&tab.as_str()) && tab != "chat" {
-                warn.push(format!("hints.{tab} is not a tab ({}) or chat", crate::theme::TAB_IDS.join(", ")));
+            if !crate::theme::TAB_IDS.contains(&tab.as_str()) && !["chat", "agent", "editor"].contains(&tab.as_str()) {
+                warn.push(format!("hints.{tab} is not a tab ({}), chat, agent or editor", crate::theme::TAB_IDS.join(", ")));
                 continue;
             }
             for h in list {
@@ -480,6 +494,6 @@ mod tests {
         // The defaults give the hints the app always had.
         let d = Keymap::default();
         let labels: Vec<String> = d.hints(Tab::Sessions).into_iter().map(|(k, _)| k).collect();
-        assert_eq!(labels, ["^\\", ":", "n", "j/k", "v", "1-5", "e", "t", "^c"]);
+        assert_eq!(labels, ["enter", "h/l", "j/k", "m", "n", "v", "1-5", "^k", "^c"]);
     }
 }

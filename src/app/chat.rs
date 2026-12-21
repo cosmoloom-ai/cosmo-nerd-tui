@@ -1,7 +1,8 @@
 //! Keys in a session's chat: the box to write in has them, as in the
-//! desktop app. Enter sends, Esc stops the agent's turn, y / n / a number
-//! answer a card while nothing is written. Cosmo's own keys come after
-//! the prefix; the tab keys and `:` work while the box is empty.
+//! desktop app. Enter sends, Esc leaves the chat (its keys are Cosmo's
+//! again), y / n / a number answer a card while nothing is written. The
+//! quit and palette keys are Cosmo's; the tab keys and `:` too while the
+//! box is empty.
 
 use super::App;
 use crate::ui::chat::Waiting;
@@ -17,7 +18,8 @@ enum Do {
     Send(String),
     Answer { item: String, reply: String },
     Permission { id: String, allow: bool },
-    Interrupt,
+    /// Out of the chat (Esc): the keys are Cosmo's again.
+    Leave,
 }
 
 impl App {
@@ -48,8 +50,8 @@ impl App {
                 Some(Waiting::Choice { item, .. }) => Do::Answer { item, reply: c.take().trim().to_string() },
                 _ => Do::Send(c.take()),
             }
-        } else if act == Some("interrupt") {
-            if c.working() { Do::Interrupt } else { Do::Nothing }
+        } else if km.is("leave", code, mods) {
+            Do::Leave
         } else if act == Some("scroll_up") || act == Some("scroll_down") {
             c.scroll_by(if act == Some("scroll_up") { page / 2 } else { -page / 2 });
             Do::Nothing
@@ -133,18 +135,18 @@ impl App {
             c.scroll = 0;
             c.recall = None;
         }
+        if matches!(todo, Do::Leave) {
+            self.m.leave();
+            return true;
+        }
         let Some(l) = self.live.as_mut() else { return !matches!(todo, Do::Cosmo) };
         let orch = &mut l.e.orch;
         let done = match todo {
             Do::Cosmo => return false,
-            Do::Nothing => Ok(()),
+            Do::Nothing | Do::Leave => Ok(()),
             Do::Send(text) => orch.send_from_chat(&run, &text, false),
             Do::Answer { item, reply } => orch.answer(&item, &reply),
             Do::Permission { id, allow } => orch.answer_permission(&run, &id, allow),
-            Do::Interrupt => {
-                orch.input(&run, b"\x1b");
-                Ok(())
-            }
         };
         if let Err(e) = done {
             let say = self.t.text_with("chat.sent_failed", &|k| (k == "error").then(|| e.to_string()));

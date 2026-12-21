@@ -242,14 +242,31 @@ pub fn state_label(t: &Theme, s: State) -> String {
 
 /// The mode, as the theme words it.
 pub fn mode(t: &Theme, m: &Model) -> String {
-    if m.prefix {
-        // The prefix was pressed: the next key is Cosmo's.
-        return t.text("mode.prefix");
+    use super::model::Focus;
+    // Inside a pane: what has the keys; outside: the tab.
+    match (m.inside, m.focus) {
+        (true, Focus::Chat) => t.text("mode.chat"),
+        (true, Focus::Agent) => t.text("mode.agent"),
+        (true, Focus::Editor) => t.text("mode.nvim"),
+        _ => t.text(&format!("mode.{}", super::tree::tab_id(m.tab))),
     }
-    if m.tab == Tab::Sessions && m.focus == super::model::Focus::Chat {
-        return t.text("mode.chat");
+}
+
+/// Whether a piece's panel has the keys: the panel picked on the Sessions
+/// and Code tabs, the pane while you are inside it. None: the piece's own.
+pub fn focus_of(kind: &str, m: &Model) -> Option<bool> {
+    use super::model::Panel;
+    if !matches!(m.tab, Tab::Sessions | Tab::Code) {
+        return None;
     }
-    t.text(&format!("mode.{}", super::tree::tab_id(m.tab)))
+    let panel = match kind {
+        "sessions" | "crew" | "cards" | "sessiontabs" => Panel::Sessions,
+        "worktrees" | "telemetry" => Panel::Worktrees,
+        "terminal" | "editor" | "main" => Panel::Main,
+        _ => return None,
+    };
+    m.panels.set(m.panels.get() | panel.bit());
+    Some(m.panel == panel)
 }
 
 /// The branch the Code tab opens.
@@ -786,15 +803,15 @@ fn terminal(t: &Theme, m: &Model, n: &Node, area: Rect, buf: &mut Buffer) {
     fill(buf, area, t, "bg");
     if let Some(c) = m.chat.as_ref().filter(|_| m.chat_on() && n.flag("chat") != Some(false)) {
         let first = |a: &str| m.keymap.labels(a).into_iter().next().unwrap_or_default();
-        let words = super::chat::Words { t, answer: (first("chat.allow"), first("chat.deny")) };
-        super::chat::draw(&words, c, area, buf, &m.hits, &m.cursor, m.focus == super::model::Focus::Chat, m.anim());
+        let words = super::chat::Words { t, answer: (first("chat.allow"), first("chat.deny")), stop: (first("leave"), first("interrupt")) };
+        super::chat::draw(&words, c, area, buf, &m.hits, &m.cursor, m.inside && m.focus == super::model::Focus::Chat, m.anim());
         return;
     }
     m.hits.add(area, Act::Pane);
     if m.live {
         m.term_area.set(area);
         match &m.term_frame {
-            Some(f) => frame(f, area, buf, m.focus == super::model::Focus::Agent, &m.cursor),
+            Some(f) => frame(f, area, buf, m.inside && m.focus == super::model::Focus::Agent, m),
             None => pane_note(t, m, area, buf),
         }
         return;
@@ -821,7 +838,7 @@ fn terminal(t: &Theme, m: &Model, n: &Node, area: Rect, buf: &mut Buffer) {
 
 /// A program's screen (an agent's, Neovim's) as its terminal drew it,
 /// cell for cell; the cursor goes to the real terminal when `focused`.
-fn frame(f: &cosmo_core::vt::Frame, area: Rect, buf: &mut Buffer, focused: bool, cursor: &std::cell::Cell<Option<(u16, u16)>>) {
+fn frame(f: &cosmo_core::vt::Frame, area: Rect, buf: &mut Buffer, focused: bool, m: &Model) {
     let rgb = |c: cosmo_core::vt::Rgb| ratatui::style::Color::Rgb(c.0, c.1, c.2);
     for (r, row) in f.rows.iter().enumerate().take(area.height as usize) {
         let y = area.y + r as u16;
@@ -863,7 +880,14 @@ fn frame(f: &cosmo_core::vt::Frame, area: Rect, buf: &mut Buffer, focused: bool,
         && cur.col < area.width
         && cur.row < area.height
     {
-        cursor.set(Some((area.x + cur.col, area.y + cur.row)));
+        m.cursor.set(Some((area.x + cur.col, area.y + cur.row)));
+        use super::cursor::Shape;
+        let shape = match cur.shape {
+            cosmo_core::vt::CursorShape::Bar => Shape::Bar,
+            cosmo_core::vt::CursorShape::Underline => Shape::Underline,
+            _ => Shape::Block,
+        };
+        m.program_cursor.set(Some((shape, cur.blinking)));
     }
 }
 
@@ -884,7 +908,7 @@ fn editor(t: &Theme, m: &Model, inner: Rect, buf: &mut Buffer) {
         m.hits.add(inner, Act::Pane);
         m.code_area.set(inner);
         match &m.code_frame {
-            Some(f) => frame(f, inner, buf, m.focus == super::model::Focus::Editor, &m.cursor),
+            Some(f) => frame(f, inner, buf, m.inside && m.focus == super::model::Focus::Editor, m),
             None => pane_note(t, m, inner, buf),
         }
         return;

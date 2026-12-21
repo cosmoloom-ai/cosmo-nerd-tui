@@ -140,7 +140,7 @@ Pieces that fit in a `line`: `tabs`, `mode`, `hints`, `context`,
 | `frame=panel` | `panel`: the theme's border and a title. `box`: a plain border. `off`: none |
 | `title="…"` | the frame's title, with placeholders (below) |
 | `icon=rocket` | the glyph before the title, a `[glyphs]` name; `icon=""` for none |
-| `focus` | drawn as the focused panel |
+| `focus` | always drawn as the focused panel (`focus=false`: never). Without it, on the Sessions and Code tabs the panel that has the keys is (`h`/`l` move between the sessions, the worktrees and the pane; `enter` goes into the pane) |
 | `border=double` | its frame's border: `rounded`, `plain`, `double`, `thick`, `ascii`, `pixel`, `block`, `none` |
 | `titles=upper` | `upper` or `normal`, inside it |
 | `align=end` | `start`, `center`, `end`: in a line, and for its text |

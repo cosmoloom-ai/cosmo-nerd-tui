@@ -1054,6 +1054,7 @@ impl App {
                 rows.push(Row::choice("fps", t.text("settings.fps"), cfg.fps.to_string(), t.text("settings.fps_about")));
                 rows.push(Row::toggle("art", t.text("settings.art"), cfg.art, t.text("settings.art_about")));
                 rows.push(Row::toggle("mouse", t.text("settings.mouse"), cfg.mouse, t.text("settings.mouse_about")));
+                rows.push(Row::choice("cursor", t.text("settings.cursor"), cfg.cursor.clone(), t.text("settings.cursor_about")));
                 rows.push(Row::toggle("live_reload", t.text("settings.live_reload"), cfg.live_reload, t.text("settings.live_reload_about")));
             }
             "agents" => {
@@ -1179,6 +1180,11 @@ impl App {
                 self.stamp = self.files();
                 let item = next.clone().map(toml_edit::value);
                 self.save_setting(&["layout"], item, |c| c.layout = next);
+            }
+            "cursor" => {
+                let values: Vec<String> = crate::ui::cursor::VALUES.iter().map(|v| v.to_string()).collect();
+                let next = cycle(&values, &cfg.cursor, back);
+                self.save_setting(&["cursor"], Some(toml_edit::value(next.clone())), |c| c.cursor = next);
             }
             "fps" => {
                 let next = cycle(FPS, &cfg.fps, back);

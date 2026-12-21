@@ -35,6 +35,9 @@ pub struct Config {
     /// In Neovim's Normal mode the tab keys (Tab, shift+Tab) move between
     /// the TUI's tabs; while you type (Insert mode) they stay Neovim's.
     pub normal_mode_tabs: bool,
+    /// The cursor's shape: block, bar, underline (each with -blink), or
+    /// program (the pane's program chooses, as Neovim's bar in Insert mode).
+    pub cursor: String,
     /// What keys do: `quit = ["q", "ctrl+c"]`; `[keys.diagram]`,
     /// `[keys.menu]`, `[keys.question]` for those places.
     pub keys: toml::Table,
@@ -46,7 +49,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { theme: "orbit".into(), layout: None, animations: true, fps: 12, art: true, worktrees: true, agent: None, live_reload: true, mouse: true, prefix: "ctrl+\\".into(), editor: "nvim".into(), normal_mode_tabs: true, keys: Default::default(), hints: HashMap::new(), aliases: HashMap::new() }
+        Config { theme: "orbit".into(), layout: None, animations: true, fps: 12, art: true, worktrees: true, agent: None, live_reload: true, mouse: true, prefix: "ctrl+\\".into(), editor: "nvim".into(), normal_mode_tabs: true, cursor: "block".into(), keys: Default::default(), hints: HashMap::new(), aliases: HashMap::new() }
     }
 }
 
@@ -58,6 +61,10 @@ impl Config {
         match toml::from_str::<Config>(&text) {
             Ok(mut c) => {
                 c.fps = c.fps.clamp(1, 60);
+                if crate::ui::cursor::parse(&c.cursor).is_none() {
+                    let bad = std::mem::replace(&mut c.cursor, "block".into());
+                    return (c, Some(format!("{}: cursor = \"{bad}\" is not one of {}; block it is", path.display(), crate::ui::cursor::VALUES.join(", "))));
+                }
                 (c, None)
             }
             Err(e) => (Config::default(), Some(format!("{}: {e}", path.display()))),

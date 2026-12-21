@@ -102,6 +102,11 @@ impl Hits {
     }
 
     /// The place at a cell, and its rectangle.
+    /// Where `act` was drawn last (the first place).
+    pub fn rect_of(&self, act: &Act) -> Option<Rect> {
+        self.list.borrow().iter().find(|(_, a)| a == act).map(|(r, _)| *r)
+    }
+
     pub fn at(&self, x: u16, y: u16) -> Option<(Rect, Act)> {
         self.list.borrow().iter().rev().find(|(r, _)| x >= r.x && x < r.right() && y >= r.y && y < r.bottom()).cloned()
     }

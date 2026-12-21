@@ -214,6 +214,8 @@ pub struct Words<'a> {
     pub t: &'a Theme,
     /// The keys that answer a card: (allow, deny).
     pub answer: (String, String),
+    /// The keys that stop the agent's turn: (out of the chat, then stop).
+    pub stop: (String, String),
 }
 
 impl Words<'_> {
@@ -250,7 +252,7 @@ pub fn draw(w: &Words, c: &Chat, area: Rect, buf: &mut Buffer, hits: &super::mou
     refresh(w, c, talk.width);
     let cache = c.cache.borrow();
     let rec: &[Line] = cache.as_ref().map_or(&[], |(_, l)| l.as_slice());
-    let now = tail(w, c, talk.width as usize, secs);
+    let now = tail(w, c, talk.width as usize, secs, focused);
     let total = rec.len() + now.len();
     let h = talk.height as usize;
     c.most.set(total.saturating_sub(h));
@@ -504,7 +506,7 @@ fn settled(w: &Words, state: &PermissionState, what: &str, width: usize) -> Line
 }
 
 /// What is happening now, under the record (not kept: it moves).
-fn tail(w: &Words, c: &Chat, width: usize, secs: f64) -> Vec<Line<'static>> {
+fn tail(w: &Words, c: &Chat, width: usize, secs: f64, inside: bool) -> Vec<Line<'static>> {
     let t = w.t;
     let spin = t.spin(secs).to_string();
     let line = |text: String, color: &str| {
@@ -522,7 +524,9 @@ fn tail(w: &Words, c: &Chat, width: usize, secs: f64) -> Vec<Line<'static>> {
             let what = if c.last_line.trim().is_empty() || c.last_line.width() > 80 { w.text("working") } else { c.last_line.trim().to_string() };
             let mut v = line(format!("{what}  {took}"), "dim");
             if let Some(l) = v.last_mut() {
-                l.spans.push(Span::styled(format!("   {}", w.text("esc_stops")), fg(t, "faint")));
+                let (leave, key) = w.stop.clone();
+                let how = if inside { w.with("esc_then_stops", &[("leave", leave), ("key", key)]) } else { w.with("esc_stops", &[("key", key)]) };
+                l.spans.push(Span::styled(format!("   {how}"), fg(t, "faint")));
             }
             v
         }

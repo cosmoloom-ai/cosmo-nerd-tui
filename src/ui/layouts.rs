@@ -28,6 +28,7 @@ pub use super::model::Tab;
 /// Draws `l` and what floats over it.
 pub fn draw(t: &Theme, l: &Layout, m: &Model, area: Rect, buf: &mut Buffer) {
     m.hits.clear();
+    m.panels.set(0);
     fill(buf, area, t, "bg");
     // A theme can take the tabs out of the layout and put them on a bar of
     // their own; the layout then gets the rest.
@@ -134,7 +135,7 @@ fn frame(t: &Theme, m: &Model, n: &Node, area: Rect, buf: &mut Buffer) -> Rect {
     let title = n.opt("title").unwrap_or(title);
     let title = pieces::fill_in(t, m, title).unwrap_or_default();
     let icon = n.opt("icon").unwrap_or(icon);
-    let focus = n.flag("focus").unwrap_or(focus);
+    let focus = n.flag("focus").or_else(|| pieces::focus_of(&n.kind, m)).unwrap_or(focus);
     match kind {
         "panel" => {
             let block = widgets::panel(t, &title, icon, focus);

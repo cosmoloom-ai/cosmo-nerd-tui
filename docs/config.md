@@ -12,9 +12,10 @@ in Cosmo's settings file as well.
 ```toml
 theme = "sakura"                # a theme id (docs/themes.md); orbit if not set
 layout = "mine"                 # instead of the theme's (docs/layouts.md)
-prefix = "ctrl+\\"              # the key before Cosmo's own while an agent or Neovim has the keyboard
+prefix = "ctrl+\\"              # out of any pane (the chat, an agent's terminal, Neovim)
 editor = "nvim"                 # the Neovim the Code tab runs
 normal_mode_tabs = true         # in Neovim's Normal mode Tab and shift+Tab change tabs
+cursor = "block"                # bar, underline, block-blink, bar-blink, underline-blink, program
 agent = "claude_code"           # what new sessions start with (claude_code, codex, gemini …)
 worktrees = true                # each new session in its own git worktree
 mouse = true                    # click, drag, scroll
@@ -52,6 +53,14 @@ ready to copy into `config.toml`. Mistakes (an action that does not exist,
 a key that is not a key) are said when the app starts, with what you
 probably meant.
 
+## `cursor`
+
+The terminal cursor's shape: `block` (the default), `bar` or
+`underline`, steady or blinking (`bar-blink`). `program` lets the
+pane's program choose, as Neovim's bar while you type; Cosmo's own boxes
+keep a block then. When the TUI closes, your terminal's own cursor comes
+back.
+
 ## `[keys]`
 
 Each action takes a key or a list of keys; what you set replaces the
@@ -63,7 +72,13 @@ shift), or a name: `enter`, `esc`, `tab`, `space`, `backspace`, `delete`,
 
 | action | default | |
 |---|---|---|
-| `quit` | `ctrl+c` | leave: asks first, and `ctrl+c` again leaves. In an agent's terminal and in Neovim's Insert mode `ctrl+c` is the program's: there the prefix comes first (in Neovim's Normal mode it is not needed) |
+| `quit` | `ctrl+c` | leave: asks first, and `ctrl+c` again leaves. In an agent's terminal and in Neovim's Insert mode `ctrl+c` is the program's: come out of it first |
+| `palette` | `ctrl+k` | the command palette, from anywhere (in a pane too): sessions, tabs, actions, worktrees, diagrams, screens, settings, themes, commands |
+| `focus` | `enter` | into the tab's pane (the chat, an agent's terminal, Neovim), which then gets the keys; on the worktrees, the worktree's menu; Screens: open in the browser |
+| `leave` | `esc` | out of the chat, and of Neovim in Normal mode (an agent's terminal keeps `esc`: the prefix comes out of it) |
+| `panel_prev`, `panel_next` | `h` `left`, `l` `right` | Sessions, Code: the panel before, the next one (the sessions, the worktrees, the pane) |
+| `menu` | `m` | the picked one's menu, the one a right click opens |
+| `interrupt` | `s` | Sessions: stop the agent's turn (the session stays) |
 | `command` | `:` | the command line |
 | `help` | `?` | every command |
 | `next_tab`, `prev_tab` | `tab`, `shift+tab` | the next tab, the one before |
@@ -74,8 +89,8 @@ shift), or a name: `enter`, `esc`, `tab`, `space`, `backspace`, `delete`,
 | `new` | `n` | Sessions: hire an agent |
 | `code` | `e` | Sessions: its code, in Neovim |
 | `open_file` | `o` | Code: open a file |
-| `down`, `up` | `j` `down`, `k` `up` | Sessions, Screens: the next one, the one before |
-| `open` | `enter` | Screens: open in the browser |
+| `down`, `up` | `j` `down`, `k` `up` | in the panel picked: the next session or worktree, the one before; Screens, Diagrams too |
+| `open` | none | Screens: open in the browser (`enter` does it too) |
 | `wt_down`, `wt_up` | `J`, `K` | the next worktree, the one before: the Code tab works in it, new agents start in it |
 | `changes` | `g` | the checkout's changed files |
 | `inbox` | `i` | questions and approvals agents wait on |
@@ -116,23 +131,24 @@ its page on the right.
 
 ### `[keys.chat]`
 
-In a session's chat, where the keys go to the box you write in. Cosmo's
-other keys come after the prefix; `next_tab`, `prev_tab` and `command`
-work without it while nothing is written.
+In a session's chat, once you went in (`enter`, or a click), where the
+keys go to the box you write in. `esc` (`leave`) comes out; `quit` and
+`palette` work there too, and `next_tab`, `prev_tab` and `command` while
+nothing is written.
 
 | action | default | |
 |---|---|---|
 | `send` | `enter` | send the message (to a question waiting: your answer) |
 | `newline` | `alt+enter` `shift+enter` `ctrl+j` | a new line (`shift+enter` only where the terminal reports it) |
-| `interrupt` | `esc` | stop the agent's turn |
 | `older`, `newer` | `up`, `down` | with nothing written: what you sent before; in a message: the line above, below |
 | `scroll_up`, `scroll_down` | `pageup` `shift+up`, `pagedown` `shift+down` | scroll the chat |
 | `allow`, `deny` | `y`, `n` | with nothing written: answer the card that waits |
 
 `ctrl+c` asks whether to leave Cosmo, as everywhere (what is written stays);
 `ctrl+w` and `ctrl+u` delete a word and the line, `ctrl+a` and `ctrl+e`
-go to the line's start and end. The main keys have `view` (`v`): the
-chat or the agent's terminal, kept for each session.
+go to the line's start and end. Out of the chat, the main keys have
+`view` (`v`): the chat or the agent's terminal, kept for each session,
+and `interrupt` (`s`): stop the agent's turn.
 
 ### `[keys.menu]` and `[keys.question]`
 
@@ -149,11 +165,13 @@ A menu item's own letter (shown beside it) picks it too.
 ## `[hints]`
 
 The key hints in the status line, for each tab (`sessions`, `code`,
-`diagrams`, `screens`, `project`) and for a session's chat (`chat`), in order. They show the keys you set, and a click
-on one does what its key does.
+`diagrams`, `screens`, `project`) and, once you went into a pane, for it
+(`chat`, `agent`, `editor`), in order. They show the keys you set, and a
+click on one does what its key does.
 
+`focus`, `leave`, `leave_normal`, `panels`, `menu`, `palette`, `interrupt`,
 `prefix`, `command`, `help`, `new`, `switch`, `view`, `send`, `newline`,
-`interrupt`, `empty_tab`, `next_tab`, `pick`, `tabs`, `code`,
+`empty_tab`, `next_tab`, `pick`, `tabs`, `code`,
 `theme`, `layout`, `settings`, `quit`, `open_file`, `open`, `add`, `connect`,
 `rename`, `type`, `delete`, `arrange`, `undo`, `redo`, `save`, `fit`.
 

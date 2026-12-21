@@ -110,9 +110,9 @@ usage:
   cosmo-nerd-tui layout [list | path | show NAME | new NAME [FROM] | check NAME | pieces]
   cosmo-nerd-tui keys                every key, as config.toml sets them
 
-Agents and Neovim get every key; Cosmo's own come after the prefix
-(ctrl+\\; twice sends it through). : opens the command line, :help lists
-the commands. Docs: docs/themes.md, docs/layouts.md, docs/config.md.
+Enter goes into a pane (the chat, an agent's terminal, Neovim), which
+then gets the keys; Esc or the prefix (ctrl+\\) comes out. ctrl+k opens the
+command palette, : the command line, :help lists the commands. Docs: docs/themes.md, docs/layouts.md, docs/config.md.
 ";
 
 /// `cosmo-nerd-tui theme …`: list, make, copy and check themes.
@@ -239,7 +239,7 @@ fn keys_command() -> Result<()> {
     }
     o.push_str("# What keys do. Put any of these in config.toml to change it:\n");
     o.push_str("# quit = [\"ctrl+c\", \"ctrl+q\"] under [keys], add = \"+\" under [keys.diagram].\n\n");
-    o.push_str(&format!("prefix = {:?}  # top level, not under [keys]: it comes first while an agent or Neovim has the keyboard\n", km.prefix.spec()));
+    o.push_str(&format!("prefix = {:?}  # top level, not under [keys]: out of any pane (the chat, an agent's terminal, Neovim)\n", km.prefix.spec()));
     let mut section = "";
     for (sec, action, _, about) in ACTIONS {
         if *sec != section {

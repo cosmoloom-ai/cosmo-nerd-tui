@@ -66,12 +66,14 @@ worktree; the Screens tab opens a screen in your default browser.
 A session opens as a chat, as in the desktop app: what you sent, the
 agent's answers (Markdown, code in boxes), its tool calls folded into
 steps, the changes it made, its plan, and what it waits on as a card.
-Write at the bottom: `enter` sends (while it works the message waits in
-a queue), `alt+enter` adds a line, `esc` stops its turn, `up` brings back
-what you sent. With nothing written, `y` / `n` answer the card that
-waits and a number picks one of a question's options; `tab` goes to the
-next tab and `:` opens the command line, so neither leaves while you
-type. `ctrl+\ v` shows the agent's own terminal instead (and back);
+`enter` goes into the chat (a session you just hired is gone into by
+itself) and `esc` comes out of it. In it, `enter` sends (while it works the
+message waits in a queue), `alt+enter` adds a line, `up` brings back what
+you sent. With nothing written, `y` / `n` answer the card that waits and a
+number picks one of a question's options; `tab` goes to the next tab and
+`:` opens the command line, so neither leaves while you type. Out of the
+chat, `s` stops the agent's turn and `v` shows the agent's own terminal
+instead (and back);
 agents Cosmo cannot read a record of (`:shell`, some CLIs) open in their
 terminal, and a terminal comes forward by itself while the agent asks
 something on its own screen.
@@ -96,7 +98,14 @@ you change is saved as you change it: this TUI's part in `config.toml`
 
 `ctrl+c` leaves, after asking (`ctrl+c` again or `y` leaves, `n` stays);
 `q` does not. In an agent's terminal and while you type in Neovim it is
-the program's own `ctrl+c`: there `ctrl+\` comes first.
+the program's own `ctrl+c`: come out first (`ctrl+\`, or `esc` in Neovim's
+Normal mode).
+
+`ctrl+k` opens the command palette, from anywhere, as Mod+K in the
+desktop app: type to find a session (those that need you come first), a
+tab, any action with its key, a worktree, a diagram, a screen, a settings
+page, a theme or a command, and `enter` goes there. (On macOS, `cmd+k`
+belongs to the terminal itself; set `palette` in `[keys]` to use another key.)
 
 When you quit, agents keep running in Cosmo's background core, and the
 next start (of the TUI or the desktop app) finds them. `:lights-out` stops
@@ -133,19 +142,28 @@ cosmo-nerd-tui --preview orbit    # or cockpit, arcade, zen
 
 In the preview, `Tab` or `1`-`5` switches tabs, `t` opens the theme
 picker, `,` the settings (the layout is picked there, or with `:layout`),
-`j`/`k` picks a session, `:` opens the command line; the mouse works
-everywhere. On the diagram, drag boxes,
+Everything has a key, and the mouse works everywhere too. On the
+Sessions and Code tabs, `h`/`l` (or the arrows) move between the
+sessions list, the worktrees and the pane, the one that has the keys drawn
+in the accent; `j`/`k` move in it. `m` opens the picked one's menu, the one
+a right click opens: a session's, a worktree's (`enter` on a worktree
+does too), a screen's, a diagram box's. `:` opens the command line. On the
+diagram, drag boxes,
 scroll to zoom, right-click a box for its menu, `a` adds a box, `c` then a
 click connects, `x` deletes, `L` lays it out, `u` undoes.
 
 ## Keys and commands
 
-Agent terminals and Neovim get every key. Cosmo's own keys come after a
-prefix, `ctrl+\` (set `prefix` in `config.toml`); `ctrl+\` twice sends it
-through. In the Code tab, while Neovim is in Normal mode, `Tab` and
-`shift+Tab` go to the next tab and the one before without the prefix;
-while you type (Insert mode, the command line) they stay Neovim's
-(`normal_mode_tabs = false` turns this off). Every key can be changed in `config.toml`
+Moving between the tabs, every key is Cosmo's. `enter` goes into the
+tab's pane (the chat, an agent's terminal, Neovim) and it gets the keys;
+`esc` comes out of the chat and of Neovim in Normal mode, and `ctrl+\`
+(set `prefix` in `config.toml`) comes out of anything, an agent's
+terminal too (there `esc` is the program's). A click in a pane goes in.
+In Neovim's Normal mode, `Tab` and `shift+Tab` go to the next tab and the
+one before; while you type (Insert mode, the command line) they stay
+Neovim's (`normal_mode_tabs = false` turns this off). `ctrl+k` (the
+palette) works from anywhere; `ctrl+c` (asks first) too, but in an
+agent's terminal and Neovim's Insert mode, where it is the program's. Every key can be changed in `config.toml`
 ([docs/config.md](docs/config.md)). `:` opens a Vim-style command line,
 with completion, and takes aliases of your own:
 

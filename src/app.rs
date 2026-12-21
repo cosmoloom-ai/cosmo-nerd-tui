@@ -78,6 +78,7 @@ fn run_loop(app: &mut App, mouse: bool, fps: u32) -> Result<()> {
             app.control();
             app.sync();
             app.m.cursor.set(None);
+            app.m.program_cursor.set(None);
             app.m.term_area.set(Rect::default());
             app.m.code_area.set(Rect::default());
             terminal.draw(|f| {
@@ -87,6 +88,11 @@ fn run_loop(app: &mut App, mouse: bool, fps: u32) -> Result<()> {
                 }
             })?;
             app.pointer_shape();
+            let want = ui::cursor::want(app.cfg.as_ref().map_or("block", |c| c.cursor.as_str()), app.m.program_cursor.get());
+            if app.cursor_style != Some(want) {
+                app.cursor_style = Some(want);
+                _ = execute!(std::io::stdout(), ui::cursor::style(want));
+            }
             if app.m.tab == Tab::Diagrams && !app.fitted {
                 let c = app.m.canvas.get();
                 if let Some(doc) = app.m.doc.as_mut() {
@@ -98,7 +104,7 @@ fn run_loop(app: &mut App, mouse: bool, fps: u32) -> Result<()> {
             if app.cfg.as_ref().is_none_or(|c| c.live_reload) {
                 app.watch();
             }
-            let wait = if app.m.focus == Focus::Cosmo { idle(app) } else { busy };
+            let wait = if app.m.inside { busy } else { idle(app) };
             if !event::poll(wait)? {
                 continue;
             }
@@ -123,7 +129,7 @@ fn run_loop(app: &mut App, mouse: bool, fps: u32) -> Result<()> {
     if app.shape {
         print!("\x1b]22;default\x1b\\");
     }
-    _ = execute!(std::io::stdout(), DisableMouseCapture, DisableBracketedPaste);
+    _ = execute!(std::io::stdout(), DisableMouseCapture, DisableBracketedPaste, ratatui::crossterm::cursor::SetCursorStyle::DefaultUserShape);
     ratatui::restore();
     result
 }
@@ -169,6 +175,8 @@ pub struct App {
     watched: Instant,
     /// The pointer is a hand (OSC 22).
     shape: bool,
+    /// The cursor shape sent last (sent again only when it changes).
+    cursor_style: Option<(ui::cursor::Shape, bool)>,
     start: Instant,
     /// The workspace, when this is the app (None: a preview).
     live: Option<Live>,
@@ -207,6 +215,7 @@ impl App {
             last_click: None,
             watched: Instant::now(),
             shape: false,
+            cursor_style: None,
             start: Instant::now(),
             live,
             confirm: None,
@@ -227,7 +236,15 @@ impl App {
 
     /// The workspace, into the model.
     fn sync(&mut self) {
-        let Some(l) = self.live.as_mut() else { return };
+        let Some(l) = self.live.as_mut() else {
+            // The preview: its sample chat can be gone into, as in the app.
+            let chat = self.m.tab == Tab::Sessions && self.m.chat_on();
+            self.m.focus = if chat { Focus::Chat } else { Focus::Cosmo };
+            if !chat {
+                self.m.inside = false;
+            }
+            return;
+        };
         l.sync(&mut self.m, &self.t);
         if l.doc_loaded {
             l.doc_loaded = false;
@@ -248,47 +265,46 @@ impl App {
         if ev.kind == KeyEventKind::Release {
             return;
         }
-        let overlay = self.m.modal.is_some() || self.m.menu.is_some() || self.m.cmdline.is_some();
-        if !overlay
-            && self.m.focus != Focus::Cosmo
-            && let Some(l) = self.live.as_mut()
-        {
-            let is_prefix = self.m.keymap.prefix.matches(ev.code, ev.modifiers);
-            if self.m.prefix {
-                self.m.prefix = false;
-                if is_prefix {
-                    // Twice: the prefix itself goes through.
-                    if let Some(k) = core::keys::Key::from_event(&ev) {
-                        l.key_to_pane(&self.m, &k);
-                    }
-                    return;
-                }
-                if ev.code == KeyCode::Esc {
-                    return;
-                }
-            } else if is_prefix {
-                self.m.prefix = true;
+        // The settings, a question, a menu or the command line, over
+        // everything, take the keys while open.
+        let overlay = self.m.modal.is_some() || self.m.menu.is_some() || self.m.cmdline.is_some() || self.m.settings.is_some();
+        let (code, mods) = (ev.code, ev.modifiers);
+        if !overlay && self.m.keymap.is("palette", code, mods) {
+            // The command palette, from anywhere (as Mod+K in the app).
+            self.open_palette();
+            return;
+        }
+        if !overlay && self.m.inside && self.m.focus != Focus::Cosmo {
+            if self.m.keymap.prefix.matches(code, mods) {
+                // The prefix leaves any pane, an agent's terminal too.
+                self.m.leave();
                 return;
-            } else if self.m.focus == Focus::Chat {
+            }
+            if self.m.focus == Focus::Chat {
                 if self.chat_key(&ev) {
                     return;
                 }
-            } else if self.m.focus == Focus::Editor
-                && ((self.m.normal_tabs && (self.m.keymap.is("next_tab", ev.code, ev.modifiers) || self.m.keymap.is("prev_tab", ev.code, ev.modifiers))) || self.m.keymap.is("quit", ev.code, ev.modifiers))
-                && l.editor_mode(&self.m).is_some_and(|(mode, waiting)| mode == "n" && !waiting)
-            {
-                // Neovim's Normal mode: nobody is typing, the tab keys and
-                // the quit key (it asks first) are Cosmo's.
-                self.key(ev.code, ev.modifiers);
-                return;
-            } else {
+            } else if let Some(l) = self.live.as_mut() {
+                if self.m.focus == Focus::Editor && l.editor_mode(&self.m).is_some_and(|(mode, waiting)| mode == "n" && !waiting) {
+                    // Neovim's Normal mode: nobody is typing. Esc leaves; the
+                    // tab keys and the quit key (it asks first) are Cosmo's.
+                    let km = &self.m.keymap;
+                    if km.is("leave", code, mods) {
+                        self.m.leave();
+                        return;
+                    }
+                    if (self.m.normal_tabs && (km.is("next_tab", code, mods) || km.is("prev_tab", code, mods))) || km.is("quit", code, mods) {
+                        self.key(code, mods);
+                        return;
+                    }
+                }
                 if let Some(k) = core::keys::Key::from_event(&ev) {
                     l.key_to_pane(&self.m, &k);
                 }
                 return;
             }
         }
-        self.key(ev.code, ev.modifiers);
+        self.key(code, mods);
     }
 
     /// Pasted text: to the program that has the keyboard, or the command line.
@@ -297,14 +313,14 @@ impl App {
             line.push_str(&text.replace(['\n', '\r'], " "));
             return;
         }
-        if self.m.modal.is_none() && self.m.menu.is_none() && self.m.focus == Focus::Chat {
+        if self.m.modal.is_some() || self.m.menu.is_some() || self.m.settings.is_some() || !self.m.inside {
+            return;
+        }
+        if self.m.focus == Focus::Chat {
             self.chat_paste(text);
             return;
         }
-        if self.m.modal.is_none()
-            && self.m.menu.is_none()
-            && let Some(l) = self.live.as_mut()
-        {
+        if let Some(l) = self.live.as_mut() {
             l.paste_to_pane(&self.m, text);
         }
     }
@@ -505,6 +521,7 @@ impl App {
         if n > 0 {
             self.m.selected = (self.m.selected as isize + by).rem_euclid(n) as usize;
             self.m.sel_worktree = None;
+            self.m.enter_soon = false;
         }
     }
 
@@ -709,8 +726,36 @@ impl App {
             "wt_up" => self.step_worktree(-1),
             "changes" => self.command("changes"),
             "inbox" => self.command("inbox"),
-            "down" if tab == Tab::Sessions => self.step_session(1),
-            "up" if tab == Tab::Sessions => self.step_session(-1),
+            // Sessions, Code: in the panel picked (h / l).
+            "down" | "up" if matches!(tab, Tab::Sessions | Tab::Code) => {
+                let by = if a == "down" { 1 } else { -1 };
+                match self.m.panel {
+                    ui::model::Panel::Worktrees => self.step_worktree(by),
+                    _ => self.step_session(by),
+                }
+            }
+            "down" | "up" if tab == Tab::Diagrams && !self.m.diagrams.is_empty() => {
+                let n = self.m.diagrams.len() as isize;
+                self.m.sel_diagram = (self.m.sel_diagram as isize + if a == "down" { 1 } else { -1 }).rem_euclid(n) as usize;
+            }
+            "panel_next" if matches!(tab, Tab::Sessions | Tab::Code) => self.m.step_panel(1),
+            "panel_prev" if matches!(tab, Tab::Sessions | Tab::Code) => self.m.step_panel(-1),
+            "focus" => match tab {
+                Tab::Screens => self.action("open"),
+                Tab::Sessions | Tab::Code if self.m.panel == ui::model::Panel::Worktrees => self.action("menu"),
+                _ => {
+                    if !self.m.enter() && tab == Tab::Sessions && self.m.sessions.is_empty() {
+                        self.action("new");
+                    }
+                }
+            },
+            "leave" if self.m.inside => self.m.leave(),
+            "menu" => self.item_menu(),
+            "interrupt" if tab == Tab::Sessions => {
+                if let (Some(l), Some(id)) = (self.live.as_mut(), self.m.selected_session().map(|s| s.id.clone())) {
+                    l.e.orch.input(&id, b"\x1b");
+                }
+            }
             "down" if tab == Tab::Screens => self.m.sel_screen = (self.m.sel_screen + 1) % self.m.screens.len().max(1),
             "up" if tab == Tab::Screens => self.m.sel_screen = (self.m.sel_screen + self.m.screens.len().max(1) - 1) % self.m.screens.len().max(1),
             "open" if tab == Tab::Screens => {
@@ -774,18 +819,53 @@ impl App {
         }
     }
 
+    /// The command palette (ctrl+k): over everything else.
+    fn open_palette(&mut self) {
+        self.m.cmdline = None;
+        self.m.menu = Some(ui::palette::palette(&self.t, &self.m));
+    }
+
+    /// The picked one's menu, as a right click on it would open it: the
+    /// session or worktree (by the panel), the screen, the diagram's box.
+    fn item_menu(&mut self) {
+        use ui::model::Panel;
+        let t = &self.t;
+        let m = &self.m;
+        // Beside the item, where its row was drawn.
+        let at = |act: Act| m.hits.rect_of(&act).map_or((m.term_area.get().x, m.term_area.get().y), |r| (r.x + 2, r.y + 1));
+        let menu = match m.tab {
+            Tab::Sessions | Tab::Code if m.panel == Panel::Worktrees && !m.worktrees.is_empty() => {
+                let i = m.sel_worktree.unwrap_or(0);
+                Some((Some(i), m.worktree_menu(t, i, at(Act::Worktree(i)))))
+            }
+            Tab::Sessions | Tab::Code if !m.sessions.is_empty() => Some((None, m.session_menu(t, m.selected, at(Act::Session(m.selected))))),
+            Tab::Screens if !m.screens.is_empty() => Some((None, m.screen_menu(t, m.sel_screen, at(Act::Screen(m.sel_screen))))),
+            Tab::Diagrams if m.doc.as_ref().is_some_and(|d| matches!(d.pick, ui::model::Pick::Node(_))) => {
+                let c = m.canvas.get();
+                Some((None, m.node_menu(t, (c.x + c.width / 3, c.y + c.height / 3))))
+            }
+            _ => None,
+        };
+        if let Some((wt, menu)) = menu {
+            if wt.is_some() {
+                self.m.sel_worktree = wt;
+            }
+            self.m.menu = Some(menu);
+        }
+    }
+
     /// A clicked key hint: what pressing its key does.
     fn hint(&mut self, id: &str) {
         match id {
-            "prefix" => {
-                if self.live.is_some() && self.m.focus != Focus::Cosmo {
-                    // As if it was pressed: the next key is Cosmo's.
-                    self.m.prefix = true;
+            "prefix" | "leave" | "leave_normal" => {
+                if self.m.inside {
+                    self.m.leave();
                 } else {
                     let p = self.m.keymap.prefix.label();
-                    self.m.say(Level::Info, format!("{p} comes first while an agent or Neovim has the keyboard: they get every other key"));
+                    self.m.say(Level::Info, format!("{p} or esc leaves the chat, an agent's terminal or Neovim; enter goes in"));
                 }
             }
+            "panels" => self.m.step_panel(1),
             "tabs" => self.next_tab(false),
             "switch" | "pick" => self.action("down"),
             id => {
@@ -967,6 +1047,8 @@ impl App {
                         m.selected = 0;
                         m.sel_worktree = None;
                         m.set_tab(Tab::Sessions);
+                        // Its chat has the keys, as in the app.
+                        m.enter_soon = true;
                     }
                     Err(e) => m.say(Level::Err, format!("{e:#}")),
                 }
@@ -1162,6 +1244,9 @@ impl App {
         match ev.kind {
             MouseEventKind::Down(b) if inside => {
                 self.m.cmdline = None;
+                if !self.m.inside {
+                    self.m.enter();
+                }
                 self.pane_drag = Some(b);
                 l.mouse_to_pane(&self.m, A::Press, Some(button(b)), col, row, false);
                 true
@@ -1314,12 +1399,19 @@ impl App {
                 if double {
                     self.m.set_tab(Tab::Sessions);
                 }
+                self.m.inside = false;
+                self.m.enter_soon = false;
+                self.m.panel = ui::model::Panel::Sessions;
+                self.m.refresh_hints();
             }
             Act::Worktree(i) => {
                 self.m.sel_worktree = Some(i);
                 if double {
                     self.m.set_tab(Tab::Code);
                 }
+                self.m.inside = false;
+                self.m.panel = ui::model::Panel::Worktrees;
+                self.m.refresh_hints();
             }
             Act::Radar(i) => {
                 if let Some(r) = self.m.radar.get(i).cloned() {
@@ -1359,7 +1451,9 @@ impl App {
                 }
             }
             // In the app, the program in the pane gets the click.
-            Act::Pane | Act::Answer(_) | Act::Complete(_) | Act::Item(_) | Act::Away | Act::Sheet | Act::Chat => {}
+            // A click in the chat goes into it (as Enter).
+            Act::Chat => _ = self.m.enter(),
+            Act::Pane | Act::Answer(_) | Act::Complete(_) | Act::Item(_) | Act::Away | Act::Sheet => {}
         }
     }
 }

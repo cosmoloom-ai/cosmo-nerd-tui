@@ -1,7 +1,8 @@
 //! The TUI's own logic, free of drawing: Cosmo's workspace and sessions
 //! ([`engine`]), keys for the agents' terminals ([`keys`]), what keys do
-//! ([`keymap`]) and diagram editing ([`diagram`]).
+//! ([`keymap`]), diagram editing ([`diagram`]) and the browser ([`browser`]).
 
+pub mod browser;
 pub mod commands;
 pub mod diagram;
 pub mod editor;

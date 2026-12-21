@@ -113,9 +113,9 @@ impl App {
     }
 
     fn browse(&mut self, url: &str) {
-        match open::that_detached(url) {
+        match crate::core::browser::open(url) {
             Ok(()) => self.m.say(Level::Ok, self.t.text("notice.opened")),
-            Err(e) => self.m.say(Level::Err, format!("{url}: {e}")),
+            Err(e) => self.m.say(Level::Err, format!("{url}: {e:#}")),
         }
     }
 

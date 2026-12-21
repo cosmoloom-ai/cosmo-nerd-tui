@@ -309,7 +309,7 @@ impl Engine {
         if !path.is_file() {
             bail!("no screen named {name}");
         }
-        open::that_detached(&path).map_err(|e| anyhow!("could not open the browser: {e}"))?;
+        super::browser::open(&path.display().to_string())?;
         Ok(path)
     }
 

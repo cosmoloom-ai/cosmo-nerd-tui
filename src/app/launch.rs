@@ -13,10 +13,29 @@ use crate::theme::Icons;
 use crate::ui::model::{Menu, MenuItem, Run};
 use crate::ui::mouse::Act;
 use cosmo_core::crew;
-use cosmo_core::providers::{AgentKind, Effort};
+use cosmo_core::providers::{AgentKind, Effort, EffortFlag};
 
 fn effort_name(e: Effort) -> String {
     format!("{e:?}").to_lowercase()
+}
+
+/// The argument an effort level is given to the agent with (None: the
+/// agent's own setting, no argument).
+fn effort_arg(flag: EffortFlag, e: Effort) -> Option<String> {
+    let max = match flag {
+        EffortFlag::Value { max, .. } | EffortFlag::CodexConfig { max } => max,
+    };
+    let level = match e {
+        Effort::Default => return None,
+        Effort::Low => "low",
+        Effort::Medium => "medium",
+        Effort::High => "high",
+        Effort::Max => max,
+    };
+    Some(match flag {
+        EffortFlag::Value { flag, .. } => format!("{flag} {level}"),
+        EffortFlag::CodexConfig { .. } => format!("-c model_reasoning_effort={level}"),
+    })
 }
 
 fn node(id: impl Into<String>, depth: u8, fold: Option<bool>, item: MenuItem) -> MenuItem {
@@ -74,32 +93,38 @@ impl App {
             let (model, effort) = l.picks.get(&a.kind).cloned().unwrap_or_else(|| ("default".into(), Effort::Default));
             let choices = l.e.config.provider(a.kind).model_choices();
             let model_label = if model == "default" { t.text("menu.tree_default") } else { choices.iter().find(|c| c.id == model).map(|c| c.label.clone()).unwrap_or_else(|| model.clone()) };
-            let takes_effort = a.kind.spec().effort.is_some();
+            // As the app's launcher: a model to pick where the agent takes
+            // `--model`, an effort where it takes one.
+            let spec = a.kind.spec();
+            let (takes_model, takes_effort) = (spec.model_flag.is_some(), spec.effort.is_some());
             // What its sessions get, said in full beside it.
             let model_said = if model == "default" { t.text("menu.tree_default_model") } else { model_label.clone() };
-            let chosen = if takes_effort {
-                let effort_said = if effort == Effort::Default { t.text("menu.tree_default_effort") } else { t.text_with("menu.tree_effort_said", &|k| (k == "effort").then(|| effort_name(effort))) };
-                format!("{model_said} · {effort_said}")
-            } else {
-                model_said
-            };
+            let effort_said = if effort == Effort::Default { t.text("menu.tree_default_effort") } else { t.text_with("menu.tree_effort_said", &|k| (k == "effort").then(|| effort_name(effort))) };
+            let chosen = [takes_model.then_some(model_said), takes_effort.then_some(effort_said)].into_iter().flatten().collect::<Vec<_>>().join(" · ");
             let key = char::from_digit(i as u32 + 1, 10).filter(|_| i < 9);
             let start = Run::Do(format!("new-session {}", a.id));
-            v.push(node(&id, 1, Some(false), MenuItem::new(a.label, chosen.clone(), key, start.clone())));
-            // Its model: the agent's own, or one of its list.
-            v.push(node(format!("{id}:model"), 2, Some(false), MenuItem::new(t.text("menu.tree_model"), model_label.clone(), None, Run::Fold)));
-            v.push(node(format!("{id}:model:default"), 3, None, MenuItem::new(t.text("menu.tree_default"), format!("{}{}", t.text("menu.tree_default_about"), mark(model == "default")), None, Run::Set(format!("pick-model {} default", a.id)))));
-            for c in &choices {
-                v.push(node(format!("{id}:model:{}", c.id), 3, None, MenuItem::new(c.label.clone(), format!("{}{}", c.id, mark(model == c.id)), None, Run::Set(format!("pick-model {} {}", a.id, c.id)))));
+            let fold = (takes_model || takes_effort).then_some(false);
+            v.push(node(&id, 1, fold, MenuItem::new(a.label, chosen.clone(), key, start.clone())));
+            if takes_model {
+                // Its model: the agent's own, or one of its list.
+                v.push(node(format!("{id}:model"), 2, Some(false), MenuItem::new(t.text("menu.tree_model"), model_label.clone(), None, Run::Fold)));
+                v.push(node(format!("{id}:model:default"), 3, None, MenuItem::new(t.text("menu.tree_default"), format!("{}{}", t.text("menu.tree_default_about"), mark(model == "default")), None, Run::Set(format!("pick-model {} default", a.id)))));
+                for c in &choices {
+                    v.push(node(format!("{id}:model:{}", c.id), 3, None, MenuItem::new(c.label.clone(), format!("{}{}", c.id, mark(model == c.id)), None, Run::Set(format!("pick-model {} {}", a.id, c.id)))));
+                }
             }
-            if takes_effort {
+            if let Some(flag) = spec.effort {
                 v.push(node(format!("{id}:effort"), 2, Some(false), MenuItem::new(t.text("menu.tree_effort"), effort_name(effort), None, Run::Fold)));
                 for e in Effort::ALL {
-                    let about = if e == Effort::Default { t.text("menu.tree_effort_default") } else { String::new() };
+                    // What the agent is given: Codex's highest level for
+                    // every model is `high`, so its max is high.
+                    let about = effort_arg(flag, e).unwrap_or_else(|| t.text("menu.tree_effort_default"));
                     v.push(node(format!("{id}:effort:{}", effort_name(e)), 3, None, MenuItem::new(effort_name(e), format!("{about}{}", mark(effort == e)), None, Run::Set(format!("pick-effort {} {}", a.id, effort_name(e))))));
                 }
             }
-            v.push(node(format!("{id}:start"), 2, None, MenuItem::new(t.text("menu.tree_start"), chosen, None, start)));
+            if fold.is_some() {
+                v.push(node(format!("{id}:start"), 2, None, MenuItem::new(t.text("menu.tree_start"), chosen, None, start)));
+            }
         }
         // The rest of the catalogue, out of the way: installed, they move up.
         if !missing.is_empty() {

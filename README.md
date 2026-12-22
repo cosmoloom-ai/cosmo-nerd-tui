@@ -67,7 +67,9 @@ worktree; the Screens tab opens a screen in your default browser.
 start. **Agents** lists the ones installed (the rest are under Not
 installed): `1`…`9` or `enter` starts one and opens its chat to write in,
 and `l` opens it to pick the **model** and the **effort** its sessions
-get (kept until the TUI ends; `:hire` uses them too). **Crews** lists
+get (kept until the TUI ends; `:hire` uses them too), where the agent
+takes them. Each effort level shows the argument the agent gets (Codex's
+`max` is `high`, the highest level every Codex model takes). **Crews** lists
 yours (picking one asks what it should do, then starts it) and **New
 crew** (`n`): a blank one or one from a template, set up in the
 settings' Crews page. Then a **terminal** (`s`) and **past sessions**

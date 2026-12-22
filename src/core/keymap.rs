@@ -186,7 +186,7 @@ pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
     ("", "themes", &["t"], "the theme picker (not in Diagrams: there t is the box's type)"),
     ("", "settings", &[","], "the settings (:settings)"),
     ("", "layout", &[], "the settings, at the layout (no key unless you give it one)"),
-    ("", "new", &["n"], "Sessions, Code: a new session (an agent, a terminal, a crew, a past one)"),
+    ("", "new", &["n"], "Sessions, Code: a new session, as a tree (agents with their model and effort, crews, a terminal, a past one)"),
     ("", "code", &["e"], "Sessions: its code, in Neovim"),
     ("", "open_file", &["o"], "Code: open a file"),
     ("", "focus", &["enter"], "into the tab's pane (the chat, the agent's terminal, Neovim); on Worktrees its menu; Screens: open in the browser"),
@@ -252,6 +252,8 @@ pub const ACTIONS: &[(&str, &str, &[&str], &str)] = &[
     ("menu", "up", &["k", "up"], "the item before"),
     ("menu", "pick", &["enter"], "pick it"),
     ("menu", "close", &["esc", "q"], "close it"),
+    ("menu", "open", &["l", "right"], "in a tree: open the branch, or go into it"),
+    ("menu", "fold", &["h", "left"], "in a tree: close the branch, or go to the one it is in"),
     ("question", "yes", &["y"], "the risky answer (the layoff)"),
     ("question", "no", &["n", "esc"], "the safe answer"),
 ];

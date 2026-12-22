@@ -620,6 +620,8 @@ impl App {
             }
             // From the new-session list: an agent, its chat at once.
             "new-session" => self.command(&format!("hire {arg}")),
+            "pick-model" | "pick-effort" => self.launcher_pick(verb, arg),
+            "new-crew" => self.launcher_new_crew(arg),
             "open" => self.open_in_editor(Path::new(arg), None),
             "resume" => {
                 let Some(s) = self.lists.history.get(n).cloned() else { return };

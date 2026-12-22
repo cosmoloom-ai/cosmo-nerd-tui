@@ -9,7 +9,7 @@ use cosmo_core::conflict_radar::{Checkout, RadarCache, Report};
 use cosmo_core::crew::Seat;
 use cosmo_core::diagrams::{self, Diagram};
 use cosmo_core::orchestrator::{Orchestrator, RunInfo, RunSpec};
-use cosmo_core::providers::{AgentKind, detect};
+use cosmo_core::providers::{AgentKind, Effort, detect};
 use cosmo_core::screens::{self, Screen};
 use cosmo_core::tasks::Placement;
 use cosmo_core::vt::{self, Frame};
@@ -45,6 +45,10 @@ pub struct NewSession {
     pub worktree: bool,
     /// In this folder (a worktree there already) instead.
     pub cwd: Option<PathBuf>,
+    /// Its model and reasoning effort ("default", Default: the agent's
+    /// settings).
+    pub model: String,
+    pub effort: Effort,
 }
 
 /// The colours an agent's terminal is drawn with.
@@ -160,7 +164,7 @@ impl Engine {
             bail!("a worktree needs a git repository");
         }
         let title = if s.title.trim().is_empty() { s.agent.label().to_string() } else { s.title.trim().to_string() };
-        let seat = Seat { agent: s.agent, ..Seat::default() };
+        let seat = Seat { agent: s.agent, model: s.model, effort: s.effort, ..Seat::default() };
         let plain = s.prompt.trim().is_empty();
         let id = self.orch.start(RunSpec {
             title,
@@ -472,10 +476,10 @@ mod tests {
         config.provider_mut(AgentKind::CLAUDE_CODE).command = agent.display().to_string();
         e.orch.set_config(config);
 
-        let refused = e.start(NewSession { agent: AgentKind::CLAUDE_CODE, title: "t".into(), prompt: String::new(), worktree: false, cwd: None });
+        let refused = e.start(NewSession { agent: AgentKind::CLAUDE_CODE, title: "t".into(), prompt: String::new(), worktree: false, cwd: None, model: "default".into(), effort: Effort::Default });
         assert!(refused.is_err(), "an untrusted folder runs no agent");
         e.trust().unwrap();
-        let id = e.start(NewSession { agent: AgentKind::CLAUDE_CODE, title: "Fake".into(), prompt: String::new(), worktree: false, cwd: None }).unwrap();
+        let id = e.start(NewSession { agent: AgentKind::CLAUDE_CODE, title: "Fake".into(), prompt: String::new(), worktree: false, cwd: None, model: "default".into(), effort: Effort::Default }).unwrap();
         assert_eq!(e.runs()[0].title, "Fake");
 
         let deadline = Instant::now() + Duration::from_secs(30);

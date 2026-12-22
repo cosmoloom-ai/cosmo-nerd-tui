@@ -1,6 +1,6 @@
 //! Drawing pieces every layout uses, all in the theme's terms.
 
-use super::model::{Level, Menu, SessionRow, State, WorktreeRow};
+use super::model::{Level, Menu, MenuItem, SessionRow, State, WorktreeRow};
 use super::mouse::{Act, Hits};
 use crate::theme::Theme;
 use crate::theme::art::{Anchor, Fit, draw_pixels};
@@ -333,8 +333,19 @@ pub fn modal(t: &Theme, m: &super::model::Modal, area: Rect, buf: &mut Buffer, s
 pub fn menu(t: &Theme, mn: &Menu, area: Rect, buf: &mut Buffer, hits: &Hits) {
     hits.add(area, Act::Away);
     let sw = mn.items.iter().map(|i| i.swatch.len()).max().unwrap_or(0) * 2;
-    let label_w = mn.items.iter().map(|i| i.label.width()).max().unwrap_or(0);
-    let detail_w = mn.items.iter().map(|i| i.detail.width()).max().unwrap_or(0);
+    // A tree's branch: its mark, open or not; a leaf at the top lines up
+    // with the branches' names.
+    let (open, shut) = if t.icons == crate::theme::Icons::Ascii { ("- ", "+ ") } else { ("▾ ", "▸ ") };
+    let name = |it: &MenuItem| match it.fold {
+        Some(true) => format!("{open}{}", it.label),
+        Some(false) => format!("{shut}{}", it.label),
+        None if mn.tree && it.depth == 0 => format!("  {}", it.label),
+        None => it.label.clone(),
+    };
+    // A tree is as wide as all of it, open or not: it keeps its size.
+    let every = if mn.tree { &mn.all } else { &mn.items };
+    let label_w = every.iter().map(|i| if mn.tree { i.label.width() + 3 * i.depth as usize + 4 } else { i.label.width() }).max().unwrap_or(0);
+    let detail_w = every.iter().map(|i| i.detail.width()).max().unwrap_or(0);
     let foot_w = mn.footer.iter().map(|l| l.width()).max().unwrap_or(0);
     let want_w = (label_w + detail_w + sw + 10).max(foot_w + 4).max(mn.title.width() + 8) as u16;
     let w = want_w.min(area.width.saturating_sub(2).max(1)).min(100);
@@ -369,7 +380,8 @@ pub fn menu(t: &Theme, mn: &Menu, area: Rect, buf: &mut Buffer, hits: &Hits) {
         let key = it.key.map(|k| format!(" {k} ")).unwrap_or_else(|| "   ".into());
         let mut v = vec![
             Span::styled(key, fg(t, "accent").add_modifier(Modifier::BOLD)),
-            Span::styled(format!("{:<lw$}  ", cut(&it.label, lw)), fg(t, if it.danger { "err" } else { "fg" }).add_modifier(if sel { Modifier::BOLD } else { Modifier::empty() })),
+            Span::styled(it.guide.clone(), fg(t, "faint")),
+            Span::styled(format!("{:<w$}  ", cut(&name(it), lw.saturating_sub(it.guide.width())), w = lw.saturating_sub(it.guide.width())), fg(t, if it.danger { "err" } else if it.fold.is_some() && it.depth == 0 { "accent" } else { "fg" }).add_modifier(if sel || (it.fold.is_some() && it.depth == 0) { Modifier::BOLD } else { Modifier::empty() })),
         ];
         let used: usize = v.iter().map(|s| s.width()).sum();
         let room = (inner.width as usize).saturating_sub(used + sw + 1);
@@ -380,6 +392,11 @@ pub fn menu(t: &Theme, mn: &Menu, area: Rect, buf: &mut Buffer, hits: &Hits) {
         buf.set_style(line_area, base);
         Line::from(v).style(base).render(line_area, buf);
         hits.add(line_area, Act::Item(i));
+        if it.fold.is_some() {
+            // The mark: a click opens or closes the branch.
+            let x = inner.x + 3 + it.guide.width() as u16;
+            hits.add(Rect { x, y, width: 2, height: 1 }, Act::Fold(i));
+        }
     }
     if foot_h > 0 {
         let fy = inner.y + rows as u16 + 1;

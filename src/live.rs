@@ -8,7 +8,7 @@ use crate::theme::Theme;
 use crate::ui::model::{Focus, Level, Model, RadarRow, SessionRow, State, Tab, WorktreeRow};
 use anyhow::{Result, anyhow};
 use cosmo_core::diagrams::Kind;
-use cosmo_core::providers::AgentKind;
+use cosmo_core::providers::{AgentKind, Effort};
 use cosmo_core::shells::Shells;
 use cosmo_core::term::TermSession;
 use std::collections::HashMap;
@@ -34,6 +34,9 @@ pub struct Live {
     pub diagram_keys: Vec<String>,
     /// Neovim, one per checkout.
     editors: HashMap<PathBuf, Editor>,
+    /// The model and effort each agent's new sessions get, as picked in
+    /// the new-session tree (until the TUI ends; else the agent's own).
+    pub picks: HashMap<AgentKind, (String, Effort)>,
     /// The `nvim` to start, or why there is none.
     nvim: Result<PathBuf, String>,
     /// Neovim of this checkout could not start: why.
@@ -124,6 +127,7 @@ impl Live {
             wt_paths: vec![],
             diagram_keys: vec![],
             editors: HashMap::new(),
+            picks: HashMap::new(),
             nvim,
             nvim_failed: HashMap::new(),
             editor_closed: false,
@@ -728,7 +732,9 @@ impl Live {
         };
         let title: String = prompt.lines().next().unwrap_or_default().chars().take(48).collect();
         let worktree = self.worktrees && cosmo_core::git::may_read(self.e.root()) && !self.wt_paths.is_empty();
-        let id = self.e.start(NewSession { agent: kind, title, prompt: prompt.to_string(), worktree, cwd })?;
+        // The model and effort picked for it in the new-session tree.
+        let (model, effort) = self.picks.get(&kind).cloned().unwrap_or_else(|| ("default".into(), Effort::Default));
+        let id = self.e.start(NewSession { agent: kind, title, prompt: prompt.to_string(), worktree, cwd, model, effort })?;
         self.ids.insert(0, id.clone());
         Ok(id)
     }

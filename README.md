@@ -63,10 +63,17 @@ uses. The first agent you hire asks whether the folder is trusted (agents
 run commands in it). The Code tab runs your Neovim in the selected
 worktree; the Screens tab opens a screen in your default browser.
 
-`n` on the Sessions or Code tab lists every session there is to start:
-the agents (installed ones first; `1`…`9` or `enter` starts one and opens
-its chat to write in), a terminal (`s`), a crew (`c`) and a past Claude
-Code or Codex conversation to resume (`r`).
+`n` on the Sessions or Code tab opens a tree of every session there is to
+start. **Agents** lists the ones installed (the rest are under Not
+installed): `1`…`9` or `enter` starts one and opens its chat to write in,
+and `l` opens it to pick the **model** and the **effort** its sessions
+get (kept until the TUI ends; `:hire` uses them too). **Crews** lists
+yours (picking one asks what it should do, then starts it) and **New
+crew** (`n`): a blank one or one from a template, set up in the
+settings' Crews page. Then a **terminal** (`s`) and **past sessions**
+(`r`): a Claude Code or Codex conversation to resume. `l` and `h` (or the
+arrows, or a click on the ▸ mark) open and close a branch; `h` on a node
+goes to the branch it is in.
 
 Crews are made in the settings' Crews page (`:crew` goes there while
 there are none, and its list has a New crew item): a blank one or one

@@ -139,6 +139,11 @@ pub struct Menu {
     /// (`items` are the ones shown, `all` every one).
     pub query: Option<String>,
     pub all: Vec<MenuItem>,
+    /// A tree: `all` is every node (in order, each with its depth), the
+    /// shown `items` those whose every branch is open; `shown` says where
+    /// each is in `all`.
+    pub tree: bool,
+    pub shown: Vec<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -151,6 +156,13 @@ pub struct MenuItem {
     /// Colours shown beside it (a theme's palette).
     pub swatch: Vec<Rgb>,
     pub danger: bool,
+    /// In a tree: what the node is (kept when the tree is built again),
+    /// how deep, whether it is a branch (open or not), and the lines
+    /// drawn before it.
+    pub id: String,
+    pub depth: u8,
+    pub fold: Option<bool>,
+    pub guide: String,
 }
 
 /// What picking a menu item does.
@@ -165,17 +177,116 @@ pub enum Run {
     Type(String),
     /// The app's own action for a list's item ("resume 3").
     Do(String),
+    /// A tree's branch: opens or closes it.
+    Fold,
+    /// A choice in a tree: the app's action, and the menu stays open.
+    Set(String),
 }
 
 impl MenuItem {
     pub fn new(label: impl Into<String>, detail: impl Into<String>, key: Option<char>, run: Run) -> MenuItem {
-        MenuItem { label: label.into(), detail: detail.into(), key, run, swatch: vec![], danger: false }
+        MenuItem { label: label.into(), detail: detail.into(), key, run, swatch: vec![], danger: false, id: String::new(), depth: 0, fold: None, guide: String::new() }
+    }
+
+    /// A node of a tree: `fold` Some for a branch (open or not).
+    pub fn node(id: impl Into<String>, depth: u8, fold: Option<bool>, item: MenuItem) -> MenuItem {
+        MenuItem { id: id.into(), depth, fold, ..item }
     }
 }
 
 impl Menu {
     pub fn new(title: impl Into<String>, items: Vec<MenuItem>, at: Option<(u16, u16)>) -> Menu {
-        Menu { title: title.into(), items, sel: 0, at, footer: vec![], revert: None, query: None, all: vec![] }
+        Menu { title: title.into(), items, sel: 0, at, footer: vec![], revert: None, query: None, all: vec![], tree: false, shown: vec![] }
+    }
+
+    /// A tree: branches open and close (`l`/`h`, enter or a click on one
+    /// without an action of its own); `nodes` in order, each with its depth.
+    pub fn tree(title: impl Into<String>, nodes: Vec<MenuItem>, at: Option<(u16, u16)>, ascii: bool) -> Menu {
+        let mut m = Menu { tree: true, all: nodes, ..Menu::new(title, vec![], at) };
+        m.relayout(ascii);
+        m
+    }
+
+    /// The nodes shown (every branch they are in open), with the lines
+    /// that join them; the selected node stays selected.
+    pub fn relayout(&mut self, ascii: bool) {
+        let keep = self.items.get(self.sel).map(|i| i.id.clone());
+        let n = self.all.len();
+        // Whether a node has a sibling after it.
+        let more: Vec<bool> = (0..n)
+            .map(|i| {
+                let d = self.all[i].depth;
+                self.all[i + 1..].iter().find(|x| x.depth <= d).is_some_and(|x| x.depth == d)
+            })
+            .collect();
+        let (bar, tee, end) = if ascii { ("|  ", "|- ", "`- ") } else { ("│  ", "├─ ", "└─ ") };
+        self.shown.clear();
+        self.items.clear();
+        // The open state and "more after it" of the branches above.
+        let mut above: Vec<(bool, bool)> = vec![];
+        for i in 0..n {
+            let d = self.all[i].depth as usize;
+            above.truncate(d);
+            if above.len() == d && above.iter().all(|(open, _)| *open) {
+                // Under the branch's name, not its mark.
+                let mut guide = if d > 0 { "  ".to_string() } else { String::new() };
+                for (_, more) in above.iter().skip(1) {
+                    guide.push_str(if *more { bar } else { "   " });
+                }
+                if d > 0 {
+                    guide.push_str(if more[i] { tee } else { end });
+                }
+                self.shown.push(i);
+                self.items.push(MenuItem { guide, ..self.all[i].clone() });
+            }
+            above.push((self.all[i].fold.unwrap_or(true), more[i]));
+        }
+        self.sel = keep.and_then(|id| self.items.iter().position(|it| it.id == id)).unwrap_or(self.sel).min(self.items.len().saturating_sub(1));
+    }
+
+    /// Opens or closes the branch shown at `i`; false: not a branch.
+    pub fn set_fold(&mut self, i: usize, open: bool, ascii: bool) -> bool {
+        let Some(&n) = self.shown.get(i) else { return false };
+        let Some(was) = self.all[n].fold else { return false };
+        if was != open {
+            self.all[n].fold = Some(open);
+            self.relayout(ascii);
+        }
+        true
+    }
+
+    /// The branch the node shown at `i` is in (where it is shown).
+    pub fn parent(&self, i: usize) -> Option<usize> {
+        let d = self.items.get(i)?.depth;
+        (0..i).rev().find(|&j| self.items[j].depth < d)
+    }
+
+    /// The same tree built again (other details): the branches open and
+    /// the node selected as they were.
+    pub fn keep_from(&mut self, old: &Menu, ascii: bool) {
+        for n in &mut self.all {
+            if let Some(o) = old.all.iter().find(|o| o.id == n.id && o.fold.is_some()) {
+                n.fold = o.fold.or(n.fold);
+            }
+        }
+        self.items = old.items.clone();
+        self.sel = old.sel;
+        self.relayout(ascii);
+    }
+
+    /// Selects the node with this id, if it is shown.
+    pub fn select(&mut self, id: &str) {
+        if let Some(i) = self.items.iter().position(|it| it.id == id) {
+            self.sel = i;
+        }
+    }
+
+    /// Opens or closes the node with this id.
+    pub fn fold_id(&mut self, id: &str, open: bool, ascii: bool) {
+        if let Some(n) = self.all.iter_mut().find(|n| n.id == id && n.fold.is_some()) {
+            n.fold = Some(open);
+        }
+        self.relayout(ascii);
     }
 
     /// A list to search by typing (arrows move, Enter picks).
@@ -847,4 +958,48 @@ fn highlight(line: &str) -> Line<'static> {
         }
     }
     Line::from(spans)
+}
+
+#[cfg(test)]
+mod tree_tests {
+    use super::*;
+
+    fn tree() -> Menu {
+        let leaf = |id: &str, d: u8| MenuItem::node(id, d, None, MenuItem::new(id, "", None, Run::Do(id.into())));
+        let branch = |id: &str, d: u8, open: bool| MenuItem::node(id, d, Some(open), MenuItem::new(id, "", None, Run::Fold));
+        Menu::tree("t", vec![branch("agents", 0, true), branch("a1", 1, false), leaf("a1:start", 2), leaf("a2", 1), branch("crews", 0, true), leaf("c1", 1), leaf("shell", 0)], None, false)
+    }
+
+    fn shown(m: &Menu) -> Vec<String> {
+        m.items.iter().map(|it| format!("{}{}", it.guide, it.id)).collect()
+    }
+
+    #[test]
+    fn a_tree_shows_its_open_branches_with_lines() {
+        let mut m = tree();
+        assert_eq!(shown(&m), ["agents", "  ├─ a1", "  └─ a2", "crews", "  └─ c1", "shell"]);
+        assert!(m.set_fold(1, true, false));
+        assert_eq!(shown(&m), ["agents", "  ├─ a1", "  │  └─ a1:start", "  └─ a2", "crews", "  └─ c1", "shell"]);
+        assert_eq!(m.parent(2), Some(1));
+        assert_eq!(m.parent(1), Some(0));
+        assert_eq!(m.parent(0), None);
+        // A leaf is no branch; closing the top one hides all under it.
+        assert!(!m.set_fold(2, true, false));
+        m.sel = 2;
+        m.set_fold(0, false, false);
+        assert_eq!(shown(&m), ["agents", "crews", "  └─ c1", "shell"]);
+    }
+
+    #[test]
+    fn a_tree_built_again_keeps_what_was_open_and_selected() {
+        let mut old = tree();
+        old.set_fold(1, true, false);
+        old.sel = 2;
+        let mut again = tree();
+        again.keep_from(&old, false);
+        assert_eq!(again.items[again.sel].id, "a1:start");
+        again.fold_id("a1", false, false);
+        again.select("a1");
+        assert_eq!((again.items.len(), again.items[again.sel].id.as_str()), (6, "a1"));
+    }
 }

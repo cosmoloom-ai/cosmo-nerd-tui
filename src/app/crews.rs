@@ -157,12 +157,20 @@ impl App {
         true
     }
 
+    /// A new crew kept; the page shows it, its name selected.
     fn crew_save_new(&mut self, c: Crew, name: &str) {
         let Some(l) = self.live.as_ref() else { return self.m.say(Level::Info, self.t.text("settings.preview")) };
+        let row = format!("crew:{}:name", c.id);
         match crew::upsert(&l.e.ws.store, c) {
             Ok(()) => {
                 let said = self.text_n("crews.made", &[("name", name.to_string())]);
                 self.m.say(Level::Ok, said);
+                self.settings_refresh();
+                if let Some(s) = self.m.settings.as_mut()
+                    && let Some(i) = s.rows.iter().position(|r| r.id == row)
+                {
+                    s.sel = i;
+                }
             }
             Err(e) => self.m.say(Level::Err, format!("{e:#}")),
         }

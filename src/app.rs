@@ -12,6 +12,7 @@ mod features;
 mod sheets;
 mod crews;
 mod ask;
+mod launch;
 
 pub use control::start as control_server;
 
@@ -622,6 +623,8 @@ impl App {
                 Some("up") => self.menu_move(-1),
                 Some("down") => self.menu_move(1),
                 Some("pick") => self.menu_run(mn.sel),
+                Some("open") if mn.tree => self.menu_open(),
+                Some("fold") if mn.tree => self.menu_fold(),
                 _ => {
                     if let KeyCode::Char(c) = code
                         && let Some(i) = mn.items.iter().position(|it| it.key == Some(c))
@@ -751,31 +754,9 @@ impl App {
                 }
             }
             "tab_code" => self.m.set_tab(Tab::Code),
-            "new" | "hire" if matches!(tab, Tab::Sessions | Tab::Code) || a == "hire" => match &self.live {
-                Some(l) => {
-                    // Every session there is to start: the agents (installed
-                    // first; picking one opens its chat to write in), a
-                    // terminal, a crew, a past conversation to resume.
-                    let t = &self.t;
-                    let mut agents = l.e.agents();
-                    agents.sort_by_key(|a| a.installed == Some(false));
-                    let mut items: Vec<MenuItem> = agents
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, a)| {
-                            let detail = if a.installed == Some(false) { format!("{} · {}", a.id, t.text("menu.agent_missing")) } else { a.id.to_string() };
-                            let key = char::from_digit(i as u32 + 1, 10).filter(|_| i < 9);
-                            MenuItem { danger: a.installed == Some(false), ..MenuItem::new(a.label, detail, key, Run::Do(format!("new-session {}", a.id))) }
-                        })
-                        .collect();
-                    items.push(MenuItem::new(t.text("menu.new_shell"), t.text("menu.new_shell_about"), Some('s'), Run::Command("shell".into())));
-                    items.push(MenuItem::new(t.text("menu.new_crew"), t.text("menu.new_crew_about"), Some('c'), Run::Command("crew".into())));
-                    items.push(MenuItem::new(t.text("menu.new_history"), t.text("menu.new_history_about"), Some('r'), Run::Command("history".into())));
-                    let at = self.m.hits.rect_of(&Act::Session(self.m.selected)).map(|r| (r.x + 2, r.y + 1));
-                    self.m.menu = Some(Menu::new(t.text("menu.agents"), items, at));
-                }
-                None => self.m.cmdline = Some("hire ".into()),
-            },
+            // Every way to start a session, as a tree: the agents (each
+            // with its model and effort), the crews, a terminal, a past one.
+            "new" | "hire" if matches!(tab, Tab::Sessions | Tab::Code) || a == "hire" => self.open_launcher(),
             "code" if tab == Tab::Sessions => self.m.set_tab(Tab::Code),
             "view" if tab == Tab::Sessions => {
                 // The chat or the agent's own terminal, kept per session.
@@ -1273,8 +1254,28 @@ impl App {
 
     fn menu_run(&mut self, i: usize) {
         let Some(run) = self.m.menu.as_ref().and_then(|mn| mn.items.get(i)).map(|it| it.run.clone()) else { return };
+        let ascii = self.t.icons == theme::Icons::Ascii;
+        match run {
+            // A tree's branch opens or closes; a choice in it keeps it open.
+            Run::Fold => {
+                if let Some(mn) = self.m.menu.as_mut() {
+                    mn.sel = i;
+                    let open = mn.items.get(i).and_then(|it| it.fold) == Some(false);
+                    mn.set_fold(i, open, ascii);
+                }
+                return;
+            }
+            Run::Set(what) => {
+                if let Some(mn) = self.m.menu.as_mut() {
+                    mn.sel = i;
+                }
+                return self.act(&what);
+            }
+            _ => {}
+        }
         self.close_menu(true);
         match run {
+            Run::Fold | Run::Set(_) => {}
             Run::Command(c) => self.command(&c),
             Run::Action(a) => self.run_action(&a),
             Run::Session(s) => {
@@ -1291,6 +1292,30 @@ impl App {
             }
             Run::Type(text) => self.m.cmdline = Some(text),
             Run::Do(what) => self.act(&what),
+        }
+    }
+
+    /// In a tree: open the branch selected, or (open) go to its first node.
+    fn menu_open(&mut self) {
+        let ascii = self.t.icons == theme::Icons::Ascii;
+        let Some(mn) = self.m.menu.as_mut() else { return };
+        let i = mn.sel;
+        match mn.items.get(i).and_then(|it| it.fold) {
+            Some(false) => _ = mn.set_fold(i, true, ascii),
+            Some(true) if mn.items.get(i + 1).is_some_and(|n| n.depth > mn.items[i].depth) => mn.sel = i + 1,
+            _ => {}
+        }
+    }
+
+    /// In a tree: close the branch selected, or go to the one it is in.
+    fn menu_fold(&mut self) {
+        let ascii = self.t.icons == theme::Icons::Ascii;
+        let Some(mn) = self.m.menu.as_mut() else { return };
+        let i = mn.sel;
+        if mn.items.get(i).and_then(|it| it.fold) == Some(true) {
+            mn.set_fold(i, false, ascii);
+        } else if let Some(p) = mn.parent(i) {
+            mn.sel = p;
         }
     }
 
@@ -1465,6 +1490,14 @@ impl App {
         if self.m.menu.is_some() {
             match act {
                 Act::Item(i) => self.menu_run(i),
+                Act::Fold(i) => {
+                    let ascii = self.t.icons == theme::Icons::Ascii;
+                    if let Some(mn) = self.m.menu.as_mut() {
+                        mn.sel = i;
+                        let open = mn.items.get(i).and_then(|it| it.fold) == Some(false);
+                        mn.set_fold(i, open, ascii);
+                    }
+                }
                 _ => self.close_menu(false),
             }
             return;
@@ -1564,7 +1597,7 @@ impl App {
             Act::Ask => _ = self.m.enter(),
             Act::AskTarget => self.ask_target_menu(Some((x, y))),
             Act::AskSend => self.ask_send(),
-            Act::Pane | Act::Answer(_) | Act::Complete(_) | Act::Item(_) | Act::Away | Act::Sheet => {}
+            Act::Pane | Act::Answer(_) | Act::Complete(_) | Act::Item(_) | Act::Fold(_) | Act::Away | Act::Sheet => {}
         }
     }
 }

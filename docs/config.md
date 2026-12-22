@@ -180,6 +180,7 @@ and `interrupt` (`s`): stop the agent's turn.
 | menu | `down`, `up` | `j` `down`, `k` `up` |
 | | `pick` | `enter` |
 | | `close` | `esc` `q` |
+| | `open`, `fold` | `l` `right`, `h` `left`: in a tree (the new-session one), open a branch or go into it; close it or go to the one it is in |
 | question | `yes` | `y` |
 | | `no` | `n` `esc` |
 

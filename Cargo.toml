@@ -10,7 +10,7 @@ default-run = "cosmo-nerd-tui"
 [dependencies]
 # Cosmo's domain layer (agents, sessions, worktrees, diagrams): the same
 # `.cosmo` state as the desktop app. Pinned to a commit of the app's repo.
-cosmo-core = { git = "https://github.com/cosmoloom-ai/cosmo", rev = "a5df582" }
+cosmo-core = { git = "https://github.com/cosmoloom-ai/cosmo", rev = "5310c8a" }
 ratatui = "0.30"
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }

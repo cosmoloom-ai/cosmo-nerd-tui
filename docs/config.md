@@ -162,8 +162,8 @@ nothing is written.
 | `allow`, `deny` | `y`, `n` | with nothing written: answer the card that waits |
 
 `/` opens the agent's commands and skills: `tab` (or `send` on a word only
-begun) puts the picked one in, `leave` closes the list. `/model`, `/fork`,
-`/btw`, `/side` and `/exit` are done by Cosmo (see the README). An agent's
+begun) puts the picked one in, `leave` closes the list. `/model`, `/effort`,
+`/fork`, `/btw`, `/side` and `/exit` are done by Cosmo (see the README). An agent's
 own command that opens a panel on its screen (`/status`) shows the
 agent's terminal until the panel is closed and the agent is back at its
 prompt.

@@ -618,6 +618,15 @@ impl App {
                     self.set_model(&run, &model);
                 }
             }
+            // A level picked from `/effort`: "set-effort RUN LEVEL".
+            "set-effort" => {
+                if let Some((run, level)) = arg.split_once(' ')
+                    && let Some(e) = cosmo_core::providers::Effort::ALL.into_iter().find(|e| super::chat::effort_word(*e) == level.trim())
+                {
+                    let run = run.to_string();
+                    self.set_effort(&run, e);
+                }
+            }
             // From the new-session list: an agent, its chat at once.
             "new-session" => self.command(&format!("hire {arg}")),
             "pick-model" | "pick-effort" => self.launcher_pick(verb, arg),

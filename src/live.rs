@@ -653,6 +653,10 @@ impl Live {
                 c.slash_all = None;
             }
             c.model = r.model.clone();
+            let p = self.e.config.provider(r.agent);
+            c.model_label = if r.model.is_empty() || r.model == "default" { String::new() } else { p.model_label(&r.model) };
+            c.effort = r.effort;
+            c.efforts = p.effort_choices(if r.model.is_empty() { "default" } else { &r.model });
             c.state = r.state;
             c.started = r.started;
             c.last_line = r.last_line.clone();

@@ -8,6 +8,7 @@ use super::App;
 use crate::ui::chat::Waiting;
 use crate::ui::model::{Level, Menu, MenuItem, Run};
 use cosmo_core::orchestrator::RunState;
+use cosmo_core::providers::Effort;
 use cosmo_core::session;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -250,6 +251,9 @@ impl App {
         }
         let line = text.trim();
         let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        if word == "/effort" {
+            return self.effort_command(run, rest.trim());
+        }
         if word != "/model" {
             return false;
         }
@@ -274,6 +278,71 @@ impl App {
         let title = t.text_with("chat.models", &|k| (k == "agent").then(|| agent.clone()));
         self.m.menu = Some(Menu { sel, ..Menu::new(title, items, None) });
         true
+    }
+
+    /// `/effort`: the levels the session's model takes to pick from;
+    /// `/effort LEVEL` switches. Without levels (the model has none) it
+    /// says so.
+    fn effort_command(&mut self, run: &str, level: &str) -> bool {
+        let t = &self.t;
+        let Some(c) = self.m.chat.as_ref() else { return false };
+        let (now, choices, agent) = (c.effort, c.efforts.clone(), c.agent.clone());
+        let model = if c.model_label.is_empty() { t.text("chat.model_default_short") } else { c.model_label.clone() };
+        if choices.is_empty() {
+            let said = t.text_with("chat.effort_none", &|k| (k == "model").then(|| model.clone()));
+            self.m.say(Level::Info, said);
+            return true;
+        }
+        if !level.is_empty() {
+            match choices.iter().find(|e| effort_word(**e) == level.to_lowercase()) {
+                Some(e) => self.set_effort(run, *e),
+                None => {
+                    let all: Vec<String> = choices.iter().map(|e| effort_word(*e)).collect();
+                    self.m.say(Level::Warn, t.text_with("chat.effort_unknown", &|k| match k {
+                        "level" => Some(level.to_string()),
+                        "levels" => Some(all.join(", ")),
+                        _ => None,
+                    }));
+                }
+            }
+            return true;
+        }
+        let items: Vec<MenuItem> = choices
+            .iter()
+            .map(|e| {
+                let about = if *e == Effort::Default { t.text("chat.effort_default") } else { String::new() };
+                let mark = if *e == now { format!(" · {}", t.text("chat.model_now")) } else { String::new() };
+                MenuItem::new(effort_word(*e), format!("{about}{mark}"), None, Run::Do(format!("set-effort {run} {}", effort_word(*e))))
+            })
+            .collect();
+        let sel = choices.iter().position(|e| *e == now).unwrap_or(0);
+        let title = t.text_with("chat.efforts", &|k| match k {
+            "agent" => Some(agent.clone()),
+            "model" => Some(model.clone()),
+            _ => None,
+        });
+        self.m.menu = Some(Menu { sel, ..Menu::new(title, items, None) });
+        true
+    }
+
+    /// The session's effort, now if its agent can switch while it runs
+    /// (Claude Code's `/effort`, Codex's keys), else from its next start.
+    pub(super) fn set_effort(&mut self, run: &str, effort: Effort) {
+        let Some(l) = self.live.as_mut() else { return };
+        let word = effort_word(effort);
+        let said = match l.e.orch.set_effort(run, effort) {
+            Ok(cosmo_core::orchestrator::Applied::Live) => self.t.text_with("chat.effort_live", &|k| (k == "effort").then(|| word.clone())),
+            Ok(_) => self.t.text_with("chat.effort_resume", &|k| (k == "effort").then(|| word.clone())),
+            Err(e) => return self.m.say(Level::Warn, format!("{e:#}")),
+        };
+        self.m.say(Level::Ok, said);
+    }
+
+    /// `/model` or `/effort` as if written in the chat (a click on the
+    /// model or effort over the box).
+    pub(super) fn chat_pick(&mut self, what: &str) {
+        let Some(run) = self.m.chat.as_ref().map(|c| c.run.clone()) else { return };
+        self.chat_command(&run, what);
     }
 
     /// The session's model, now if its agent can switch while it runs,
@@ -323,4 +392,9 @@ fn recall(c: &mut crate::ui::chat::Chat, older: bool) {
             c.take();
         }
     }
+}
+
+/// An effort level as it is written (`/effort high`).
+pub(super) fn effort_word(e: Effort) -> String {
+    format!("{e:?}").to_lowercase()
 }

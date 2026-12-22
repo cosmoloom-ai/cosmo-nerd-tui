@@ -1594,6 +1594,8 @@ impl App {
             // In the app, the program in the pane gets the click.
             // A click in the chat goes into it (as Enter).
             Act::Chat => _ = self.m.enter(),
+            Act::ChatModel => self.chat_pick("/model"),
+            Act::ChatEffort => self.chat_pick("/effort"),
             Act::Ask => _ = self.m.enter(),
             Act::AskTarget => self.ask_target_menu(Some((x, y))),
             Act::AskSend => self.ask_send(),

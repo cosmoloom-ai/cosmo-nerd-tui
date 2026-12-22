@@ -68,8 +68,12 @@ start. **Agents** lists the ones installed (the rest are under Not
 installed): `1`…`9` or `enter` starts one and opens its chat to write in,
 and `l` opens it to pick the **model** and the **effort** its sessions
 get (kept until the TUI ends; `:hire` uses them too), where the agent
-takes them. Each effort level shows the argument the agent gets (Codex's
-`max` is `high`, the highest level every Codex model takes). **Crews** lists
+takes them. The effort levels are the picked model's: Codex and OpenCode
+list each model's own (a model without levels has no Effort; another
+model may lack the level picked, which then goes back to the model's
+own), other agents with an effort take every level. Each level shows
+what the agent gets (`--effort high`, `-c model_reasoning_effort=max`,
+`provider/model#high`). **Crews** lists
 yours (picking one asks what it should do, then starts it) and **New
 crew** (`n`): a blank one or one from a template, set up in the
 settings' Crews page. Then a **terminal** (`s`) and **past sessions**
@@ -107,13 +111,18 @@ and arguments, and the skills it can use. Letters narrow the list, the
 arrows move in it, `tab` (or `enter` on a word only begun) puts the
 command in. Some are Cosmo's: `/model` lists the agent's models and the
 one picked takes over (at once when the agent can switch while it runs,
-else from its next start; `/model NAME` does it directly), `/fork` opens
+else from its next start; `/model NAME` does it directly), `/effort` lists
+the reasoning levels the session's model takes, the same way (Claude Code
+gets `/effort`, Codex its effort keys; `/effort high` directly; a model
+without levels has none to pick), `/fork` opens
 a copy of the chat from the latest answer, `/btw question` asks beside
 the chat in a fork, `/exit` stops the agent. The rest go to the agent.
 Those that open something on the agent's own screen (Claude Code's
 `/status`, `/config` …) show its terminal, so you see the panel and your
 keys go to it; once it is closed (`esc`) and the agent is back at its
 prompt, the chat comes back. Until then nothing you write is lost in it.
+The model and effort the session runs with show over the box to write
+in; a click on one lists the others (as `/model` and `/effort`).
 
 The Project tab (`5`) is the desktop app's Project section. Its Plan goes
 step by step: the Manifest (the rules agents follow, by the kind of

@@ -37,8 +37,13 @@ pub struct Chat {
     /// Which agent, and where it works: its `/` commands and skills.
     pub kind: Option<cosmo_core::providers::AgentKind>,
     pub cwd: std::path::PathBuf,
-    /// The model it runs, for the `/model` list.
+    /// The model it runs, for the `/model` list, and its name.
     pub model: String,
+    pub model_label: String,
+    /// Its reasoning effort, and the levels its model takes (none: the
+    /// model has no levels to pick, no `/effort`).
+    pub effort: cosmo_core::providers::Effort,
+    pub efforts: Vec<cosmo_core::providers::Effort>,
     /// The `/` picker while a `/word` is being written: the rows shown and
     /// the one picked.
     pub slash: Option<(Vec<SlashItem>, usize)>,
@@ -116,13 +121,20 @@ impl Chat {
             return;
         };
         if self.slash_all.is_none() {
-            let rows = match self.kind {
+            let mut rows = match self.kind {
                 Some(k) => composer::slash_items(k, &composer::Places::user(&self.cwd)),
                 None => vec![],
             };
+            // Cosmo's own, as `/model`: the session's reasoning effort.
+            if self.kind.is_some() {
+                rows.retain(|r| r.name != "effort");
+                rows.push(SlashItem { name: "effort".into(), description: "Choose the reasoning effort".into(), hint: "[level]".into(), kind: SlashKind::Command, insert: "/effort".into() });
+            }
             self.slash_all = Some(rows);
         }
-        let rows = composer::filter_slash(self.slash_all.as_deref().unwrap_or_default(), &tok.query, 50);
+        let mut rows = composer::filter_slash(self.slash_all.as_deref().unwrap_or_default(), &tok.query, 50);
+        // `/effort` while the model has levels to pick.
+        rows.retain(|r| r.name != "effort" || !self.efforts.is_empty());
         if rows.is_empty() {
             self.slash = None;
             return;
@@ -309,6 +321,7 @@ pub fn draw(w: &Words, c: &Chat, area: Rect, buf: &mut Buffer, hits: &super::mou
     let box_h = (rows.len().clamp(1, DRAFT_LINES) + 1) as u16;
     let box_area = Rect { y: area.bottom() - box_h, height: box_h, ..inner };
     composer(w, c, box_area, buf, cursor, focused, &rows);
+    choices(w, c, box_area, buf, hits);
 
     // The conversation, newest at the bottom.
     let talk = Rect { height: area.height - box_h, ..inner };
@@ -653,6 +666,33 @@ fn elapsed(secs: i64) -> String {
 }
 
 /// The box to write in: a rule, then the message with the real cursor.
+/// The model and effort the session runs with, at the right of the
+/// box's rule: a click on one lists the others (as `/model`, `/effort`).
+fn choices(w: &Words, c: &Chat, area: Rect, buf: &mut Buffer, hits: &super::mouse::Hits) {
+    let t = w.t;
+    if c.kind.is_none() || area.width < 30 {
+        return;
+    }
+    let model = if c.model.is_empty() || c.model == "default" { w.text("model_default_short") } else if c.model_label.is_empty() { c.model.clone() } else { c.model_label.clone() };
+    let mut parts = vec![(format!(" {model} ▾ "), Act::ChatModel)];
+    if !c.efforts.is_empty() {
+        let effort = if c.effort == cosmo_core::providers::Effort::Default { w.text("effort_default_short") } else { format!("{:?}", c.effort).to_lowercase() };
+        parts.push((format!(" {effort} ▾ "), Act::ChatEffort));
+    }
+    let total: usize = parts.iter().map(|(s, _)| s.width() + 1).sum();
+    let room = area.width as usize / 2;
+    if total > room {
+        return;
+    }
+    let mut x = area.right() - 1 - total as u16;
+    for (text, act) in parts {
+        let wd = text.width() as u16;
+        buf.set_string(x, area.y, &text, fg(t, "dim"));
+        hits.add(Rect { x, y: area.y, width: wd, height: 1 }, act);
+        x += wd + 1;
+    }
+}
+
 fn composer(w: &Words, c: &Chat, area: Rect, buf: &mut Buffer, cursor: &Cell<Option<(u16, u16)>>, focused: bool, rows: &[(String, usize)]) {
     let t = w.t;
     let rule = Rect { height: 1, ..area };

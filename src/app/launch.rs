@@ -13,28 +13,39 @@ use crate::theme::Icons;
 use crate::ui::model::{Menu, MenuItem, Run};
 use crate::ui::mouse::Act;
 use cosmo_core::crew;
-use cosmo_core::providers::{AgentKind, Effort, EffortFlag};
+use cosmo_core::config::ProviderSettings;
+use cosmo_core::providers::{AgentKind, Effort, EffortFlag, models};
 
 fn effort_name(e: Effort) -> String {
     format!("{e:?}").to_lowercase()
 }
 
-/// The argument an effort level is given to the agent with (None: the
-/// agent's own setting, no argument).
-fn effort_arg(flag: EffortFlag, e: Effort) -> Option<String> {
-    let max = match flag {
-        EffortFlag::Value { max, .. } | EffortFlag::CodexConfig { max } => max,
-    };
-    let level = match e {
-        Effort::Default => return None,
-        Effort::Low => "low",
-        Effort::Medium => "medium",
-        Effort::High => "high",
-        Effort::Max => max,
+/// What the agent is started with for an effort level on `model`, as
+/// Cosmo's launch does it (None: the model's own level, no argument). A
+/// model listed with its levels (Codex, OpenCode) gets its own name for
+/// the level (`max`, else `xhigh`); OpenCode takes it as the model's
+/// variant (`provider/model#high`).
+fn effort_arg(p: &ProviderSettings, model: &str, e: Effort) -> Option<String> {
+    let levels = if model == "default" { &[][..] } else { p.model_efforts(model) };
+    let flag = p.kind.spec().effort;
+    let level = if levels.is_empty() {
+        let max = match flag? {
+            EffortFlag::Value { max, .. } | EffortFlag::CodexConfig { max } => max,
+        };
+        match e {
+            Effort::Default => return None,
+            Effort::Low => "low",
+            Effort::Medium => "medium",
+            Effort::High => "high",
+            Effort::Max => max,
+        }
+    } else {
+        models::variant_for(levels, e)?
     };
     Some(match flag {
-        EffortFlag::Value { flag, .. } => format!("{flag} {level}"),
-        EffortFlag::CodexConfig { .. } => format!("-c model_reasoning_effort={level}"),
+        Some(EffortFlag::Value { flag, .. }) => format!("{flag} {level}"),
+        Some(EffortFlag::CodexConfig { .. }) => format!("-c model_reasoning_effort={level}"),
+        None => format!("{model}#{level}"),
     })
 }
 
@@ -91,12 +102,15 @@ impl App {
         for (i, a) in ready.iter().enumerate() {
             let id = format!("agent:{}", a.id);
             let (model, effort) = l.picks.get(&a.kind).cloned().unwrap_or_else(|| ("default".into(), Effort::Default));
-            let choices = l.e.config.provider(a.kind).model_choices();
+            let p = l.e.config.provider(a.kind);
+            let choices = p.model_choices();
             let model_label = if model == "default" { t.text("menu.tree_default") } else { choices.iter().find(|c| c.id == model).map(|c| c.label.clone()).unwrap_or_else(|| model.clone()) };
             // As the app's launcher: a model to pick where the agent takes
-            // `--model`, an effort where it takes one.
-            let spec = a.kind.spec();
-            let (takes_model, takes_effort) = (spec.model_flag.is_some(), spec.effort.is_some());
+            // `--model`; the effort levels the picked model takes (Codex and
+            // OpenCode list them for each model; an agent with an effort
+            // flag takes all; none: no Effort).
+            let efforts = p.effort_choices(&model);
+            let (takes_model, takes_effort) = (a.kind.spec().model_flag.is_some(), !efforts.is_empty());
             // What its sessions get, said in full beside it.
             let model_said = if model == "default" { t.text("menu.tree_default_model") } else { model_label.clone() };
             let effort_said = if effort == Effort::Default { t.text("menu.tree_default_effort") } else { t.text_with("menu.tree_effort_said", &|k| (k == "effort").then(|| effort_name(effort))) };
@@ -113,12 +127,17 @@ impl App {
                     v.push(node(format!("{id}:model:{}", c.id), 3, None, MenuItem::new(c.label.clone(), format!("{}{}", c.id, mark(model == c.id)), None, Run::Set(format!("pick-model {} {}", a.id, c.id)))));
                 }
             }
-            if let Some(flag) = spec.effort {
+            if takes_effort {
                 v.push(node(format!("{id}:effort"), 2, Some(false), MenuItem::new(t.text("menu.tree_effort"), effort_name(effort), None, Run::Fold)));
-                for e in Effort::ALL {
-                    // What the agent is given: Codex's highest level for
-                    // every model is `high`, so its max is high.
-                    let about = effort_arg(flag, e).unwrap_or_else(|| t.text("menu.tree_effort_default"));
+                // The model's own level, when its listing says which.
+                let own = p.listed_model(&model).and_then(|m| m.default_effort.clone());
+                for e in efforts {
+                    // What the agent is given (Codex without a listed model:
+                    // its max is high, the highest every model takes).
+                    let about = effort_arg(&p, &model, e).unwrap_or_else(|| match &own {
+                        Some(level) => t.text_with("menu.tree_effort_model", &|k| (k == "level").then(|| level.clone())),
+                        None => t.text("menu.tree_effort_default"),
+                    });
                     v.push(node(format!("{id}:effort:{}", effort_name(e)), 3, None, MenuItem::new(effort_name(e), format!("{about}{}", mark(effort == e)), None, Run::Set(format!("pick-effort {} {}", a.id, effort_name(e))))));
                 }
             }
@@ -160,9 +179,14 @@ impl App {
         let Some((agent, value)) = arg.split_once(' ') else { return };
         let Some(kind) = AgentKind::from_id(agent) else { return };
         let Some(l) = self.live.as_mut() else { return };
+        let p = l.e.config.provider(kind);
         let pick = l.picks.entry(kind).or_insert_with(|| ("default".into(), Effort::Default));
         let branch = if verb == "pick-model" {
             pick.0 = value.to_string();
+            // Another model may not take the level picked: its own then.
+            if !p.effort_choices(value).contains(&pick.1) {
+                pick.1 = Effort::Default;
+            }
             "model"
         } else {
             pick.1 = Effort::ALL.into_iter().find(|e| effort_name(*e) == value).unwrap_or_default();
@@ -190,5 +214,38 @@ impl App {
             self.crew_button(&format!("crew-tpl:{template}"));
             self.settings_refresh();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cosmo_core::providers::models::{ListedModels, ModelEntry};
+
+    fn listed(kind: AgentKind, models: &[(&str, &[&str])]) -> ProviderSettings {
+        let mut p = kind.default_settings();
+        let models = models.iter().map(|(id, levels)| ModelEntry { efforts: levels.iter().map(|l| l.to_string()).collect(), ..ModelEntry::new(*id, *id) }).collect();
+        p.listed = Some(ListedModels { at: 1, models, with_levels: true });
+        p
+    }
+
+    #[test]
+    fn each_level_says_what_the_agent_is_started_with() {
+        let codex = listed(AgentKind::CODEX, &[("gpt-big", &["low", "medium", "high", "xhigh", "max"]), ("gpt-small", &["low", "medium", "high"])]);
+        assert_eq!(effort_arg(&codex, "gpt-big", Effort::Max).as_deref(), Some("-c model_reasoning_effort=max"));
+        // A level the model lacks is not offered, nor given.
+        assert!(!codex.effort_choices("gpt-small").contains(&Effort::Max));
+        assert_eq!(effort_arg(&codex, "gpt-small", Effort::Max), None);
+        // No model picked: the old levels, max capped at high.
+        assert_eq!(effort_arg(&codex, "default", Effort::Max).as_deref(), Some("-c model_reasoning_effort=high"));
+        assert_eq!(effort_arg(&codex, "default", Effort::Default), None);
+
+        let opencode = listed(AgentKind::from_id("opencode2").unwrap(), &[("opencode/thinker", &["low", "high", "xhigh"]), ("opencode/plain", &[])]);
+        assert_eq!(effort_arg(&opencode, "opencode/thinker", Effort::Max).as_deref(), Some("opencode/thinker#xhigh"));
+        assert!(opencode.effort_choices("opencode/plain").is_empty());
+        assert!(opencode.effort_choices("default").is_empty());
+
+        let claude = AgentKind::CLAUDE_CODE.default_settings();
+        assert_eq!(effort_arg(&claude, "default", Effort::High).as_deref(), Some("--effort high"));
     }
 }

@@ -50,6 +50,9 @@ pub enum Act {
     Sheet,
     /// A session's chat: the wheel scrolls it.
     Chat,
+    /// The chat's model and effort: a click lists the others.
+    ChatModel,
+    ChatEffort,
     /// The bar under a diagram: a click goes into it.
     Ask,
     /// Where the bar sends: a click picks another place.

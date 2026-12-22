@@ -8,6 +8,7 @@ use crate::theme::Theme;
 use crate::ui::model::{Focus, Level, Model, RadarRow, SessionRow, State, Tab, WorktreeRow};
 use anyhow::{Result, anyhow};
 use cosmo_core::diagrams::Kind;
+use cosmo_core::providers::models::{self, ListedModels, ModelEntry};
 use cosmo_core::providers::{AgentKind, Effort};
 use cosmo_core::shells::Shells;
 use cosmo_core::term::TermSession;
@@ -74,6 +75,9 @@ pub struct Live {
     pub select_next: Option<String>,
     /// The workspace's scheduled automations.
     pub sched: crate::automate::Scheduler,
+    /// Agents asked for their models (on a thread each), as the desktop
+    /// app does: the levels each model takes come from these listings.
+    model_jobs: Vec<(AgentKind, std::sync::mpsc::Receiver<Result<Vec<ModelEntry>>>)>,
 }
 
 /// An agent's sign-in running in a terminal.
@@ -148,7 +152,58 @@ impl Live {
             sizes: HashMap::new(),
             select_next: None,
             sched: crate::automate::Scheduler::default(),
+            model_jobs: vec![],
         })
+    }
+
+    /// Ask installed agents for their models, off the UI thread, when a
+    /// listing is a day old or (Codex, OpenCode) lacks each model's levels,
+    /// as the desktop app does; `models::begin` keeps it to one try an hour.
+    fn refresh_models(&mut self) {
+        for kind in AgentKind::all() {
+            if self.model_jobs.iter().any(|(k, _)| *k == kind) || cosmo_core::providers::detect::installed(kind) != Some(true) {
+                continue;
+            }
+            let settings = self.e.config.provider(kind);
+            if !models::begin(&settings, false) {
+                continue;
+            }
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || _ = tx.send(models::list(&settings)));
+            self.model_jobs.push((kind, rx));
+        }
+    }
+
+    /// Listings that came in: into Cosmo's settings (read fresh first, so
+    /// the desktop app's changes stay) and the running sessions'.
+    fn models_listed(&mut self) {
+        use std::sync::mpsc::TryRecvError;
+        let mut got = vec![];
+        self.model_jobs.retain(|(kind, rx)| {
+            let res = match rx.try_recv() {
+                Err(TryRecvError::Empty) => return true,
+                Ok(res) => res,
+                Err(TryRecvError::Disconnected) => Err(anyhow!("stopped")),
+            };
+            models::finish(*kind);
+            // A failed listing keeps the last one; it is tried again in an hour.
+            if let Ok(list) = res {
+                got.push((*kind, ListedModels { with_levels: true, at: models::now_secs(), models: list }));
+            }
+            false
+        });
+        if got.is_empty() {
+            return;
+        }
+        let mut c = cosmo_core::config::AppConfig::load();
+        for (kind, listed) in got {
+            c.provider_mut(kind).listed = Some(listed.clone());
+            self.e.config.provider_mut(kind).listed = Some(listed);
+        }
+        if c.save().is_ok() {
+            self.config_saved();
+        }
+        self.e.orch.set_config(self.e.config.clone());
     }
 
     /// The worktree list is read again on the next frame.
@@ -228,6 +283,10 @@ impl Live {
         if self.lists_at.is_none_or(|at| at.elapsed() >= LISTS_EVERY) {
             self.lists_at = Some(Instant::now());
             self.lists(m);
+            self.refresh_models();
+        }
+        if !self.model_jobs.is_empty() {
+            self.models_listed();
         }
         self.diagram(m);
         self.worktree_jobs(m, t);

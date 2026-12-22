@@ -71,7 +71,10 @@ get (kept until the TUI ends; `:hire` uses them too), where the agent
 takes them. The effort levels are the picked model's: Codex and OpenCode
 list each model's own (a model without levels has no Effort; another
 model may lack the level picked, which then goes back to the model's
-own), other agents with an effort take every level. Each level shows
+own), other agents with an effort take every level. The models and their
+levels come from each agent's own listing, which the TUI asks for in the
+background, as the desktop app does, when it is a day old or lacks the
+levels. Each level shows
 what the agent gets (`--effort high`, `-c model_reasoning_effort=max`,
 `provider/model#high`). **Crews** lists
 yours (picking one asks what it should do, then starts it) and **New
@@ -113,8 +116,9 @@ command in. Some are Cosmo's: `/model` lists the agent's models and the
 one picked takes over (at once when the agent can switch while it runs,
 else from its next start; `/model NAME` does it directly), `/effort` lists
 the reasoning levels the session's model takes, the same way (Claude Code
-gets `/effort`, Codex its effort keys; `/effort high` directly; a model
-without levels has none to pick), `/fork` opens
+gets `/effort`, Codex its effort keys, also on its default model, read
+from its footer; `/effort high` directly; a model without levels has none
+to pick), `/fork` opens
 a copy of the chat from the latest answer, `/btw question` asks beside
 the chat in a fork, `/exit` stops the agent. The rest go to the agent.
 Those that open something on the agent's own screen (Claude Code's
